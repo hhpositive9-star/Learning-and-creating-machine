@@ -1,0 +1,94 @@
+// dsh-xcj 0.7.0 · 面板两个开关的纯逻辑（不依赖宿主，test.mjs 可单独 import）
+//
+// 0.7.0 起：开关同时控制注入模型的提示词 与 插件层硬闸（guard.js，拦工具调用）。
+//   netEachTurn  = 每个有工具调用的轮必须联网一次（xcj_check4 网络 / web_search）
+//   linkEachTurn = 这一轮用了 xcj_* 工具（xcj_link 自身不算）就要先补边才能继续调别的工具
+// 默认关闭；本机在插件页把两个都打开（2026-12-16 用户 m01376）。
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  netEachTurn: false,
+  linkEachTurn: false,
+});
+
+export const SETTING_KEYS = Object.freeze(["netEachTurn", "linkEachTurn"]);
+
+function unwrap(value) {
+  if (value !== null && typeof value === "object" && typeof value.get === "function") {
+    try {
+      return value.get();
+    } catch {
+      return undefined;
+    }
+  }
+  return value;
+}
+
+export function readXcjConfig(config) {
+  const source = config && typeof config === "object" ? config : {};
+  const out = {};
+  for (const key of SETTING_KEYS) {
+    const raw = unwrap(source[key]);
+    out[key] = typeof raw === "boolean" ? raw : DEFAULT_SETTINGS[key];
+  }
+  return out;
+}
+
+// 0.7.1 起：可选默认库根目录放在 profile 配置里，源码不写死本机路径。
+export function readLibraryRoot(config) {
+  const source = config && typeof config === "object" ? config : {};
+  const raw = unwrap(source.root);
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+export function validateSettingPatch(input) {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, error: "请求体必须是 JSON 对象" };
+  }
+  const patch = {};
+  for (const key of Object.keys(input)) {
+    if (!SETTING_KEYS.includes(key)) {
+      return { ok: false, error: `未知配置项：${key}` };
+    }
+    if (typeof input[key] !== "boolean") {
+      return { ok: false, error: `${key} 必须是 true 或 false` };
+    }
+    patch[key] = input[key];
+  }
+  if (Object.keys(patch).length === 0) {
+    return { ok: false, error: "没有要改的配置项" };
+  }
+  return { ok: true, patch };
+}
+
+// 生成注入提示词里的「每次互动」那一段。模板里留 {{USAGE_RULES}} 占位。
+export function usageRules(config) {
+  const s = readXcjConfig(config);
+  const parts = ["①用之前也要学——生搬硬套也要搬了再说"];
+  if (s.netEachTurn) {
+    parts.push(
+      "②每个有工具调用的轮必须联网一次——本馆与联网并列，先调 xcj_check4（网络）或 web_search 一次，不许只扫本馆（纯聊天轮不记）；开关打开时插件层硬闸会拦下没先联网的其它工具调用"
+    );
+  }
+  if (s.linkEachTurn) {
+    parts.push(
+      "③这一轮用了 xcj_* 工具（xcj_link 自身不算）就在同轮用 xcj_link 补一条边（源=卡或方法，目标=题:用在哪，为什么连=这次怎么用上的，哪次走过=这次），把这一轮用到的卡出边／入边补全；连谁／为什么归控卡位，机器只记；开关打开时插件层硬闸会拦下用了卡之后、补边之前的非 xcj_link 工具调用（模型直接收尾不调工具的情况拦不到，由 查-用向落实.ps1 事后查）"
+    );
+  }
+  const noSwitch = !s.netEachTurn && !s.linkEachTurn;
+  const head = noSwitch
+    ? "每次互动（2026-12-15 用户 m04666 立；0.7.0 起面板开关同时控制提示词与插件层硬闸；当前两个开关均关闭，按轮硬判不生效）"
+    : "每次互动（2026-12-15 用户 m04666 立；0.7.0 起面板开关同时控制提示词与插件层硬闸）";
+  let tail = "";
+  if (noSwitch) {
+    tail = "互动仍按上面四步做；联网与同轮补边不按轮强制，也不拦工具调用，需要时自行调用 xcj_check4 / web_search / xcj_link，或在插件页打开「每轮先联网」「同轮补边」两个开关。";
+  } else {
+    if (!s.netEachTurn) tail += "（「每轮先联网」开关关闭：本 profile 不按轮强制联网。）";
+    if (!s.linkEachTurn) tail += "（「同轮补边」开关关闭：本 profile 不按轮强制补边。）";
+  }
+  const line = `${head}：${parts.join(" ")}${tail ? " " + tail : ""}`;
+  return line.endsWith("。") ? line : line + "。";
+}
+
+export function composePrompt(template, config) {
+  return String(template).replace("{{USAGE_RULES}}", usageRules(config));
+}
