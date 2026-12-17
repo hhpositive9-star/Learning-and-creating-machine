@@ -1,6 +1,6 @@
 // dsh-xcj 0.7.0 · 每轮硬闸的纯逻辑（不依赖宿主，test.mjs 可单独 import）
 //
-// 「轮」的切法与 查-用向落实.ps1 一致：一次用户输入到收尾之间的全部工具调用。
+// 「轮」= 一次用户输入到收尾之间的全部工具调用。
 //   联网工具 = xcj_check4 / kn_check4 / web_search / free_search_test / multi_search / advanced_search / research
 //   补边工具 = xcj_link / kn_link
 //   用卡     = 名字以 xcj_ 或 kn_ 开头，且不是补边工具
@@ -10,7 +10,7 @@
 //   linkEachTurn = 这一轮用了卡还没补边时，拦下所有非补边工具调用
 //
 // 边界（别夸大）：插件层只拦「工具调用」。用了卡后如果模型不再调工具、直接
-// 给文字收尾，硬闸拦不到——这种漏网由 查-用向落实.ps1 事后查红。
+// 纯文字收尾不触发工具调用，硬闸拦不到。
 
 export const NET_TOOLS = Object.freeze([
   "xcj_check4",

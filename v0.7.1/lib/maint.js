@@ -37,7 +37,7 @@ export function listCards(root) {
   return walk(base).map((abs) => path.relative(root, abs).replace(/\\/g, "/"));
 }
 
-/** 按卡种数卡（2026-12-14 补：卡有种类，不只 卡-*.md）。 */
+/** 按卡种数卡（卡有种类，不只 卡-*.md）。 */
 export function countKinds(root) {
   const counts = {};
   for (const rel of listCards(root)) {

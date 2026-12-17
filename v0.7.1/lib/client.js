@@ -1,6 +1,6 @@
-// dsh-xcj 0.7.1 · 插件详情页的两个开关 + 作者身份验证（Client UI）
-// 作者：想出的昵称全存在 · 哔哩哔哩 UID 2111268152 · https://space.bilibili.com/2111268152
-// 身份戳：XCJ-AUTHOR-2026-12-17 · 水印：© 2026 想出的昵称全存在 · B站 UID 2111268152
+// dsh-xcj 0.7.1 · 插件详情页的两个开关 + 用户身份验证（Client UI）
+// 用户：想出的昵称全存在 · 哔哩哔哩 UID 2111268152 · https://space.bilibili.com/2111268152
+// 身份戳：XCJ-USER-2026-12-17 · 水印：© 2026 想出的昵称全存在 · B站 UID 2111268152
 // 只调用宿主同源路由 /dsh-xcj/settings/describe 与 /dsh-xcj/settings/mutate；
 // 0.7.0 起开关同时控制注入提示词与插件层硬闸（拦工具调用）。
 window.__ModuleLoader__.load({
@@ -9,15 +9,15 @@ window.__ModuleLoader__.load({
     const React = require("react");
     const h = React.createElement;
     const API = "dsh-xcj/settings";
-    const AUTHOR_NAME = "想出的昵称全存在";
-    const AUTHOR_UID = "2111268152";
-    const AUTHOR_URL = "https://space.bilibili.com/2111268152";
+    const USER_NAME = "想出的昵称全存在";
+    const USER_UID = "2111268152";
+    const USER_URL = "https://space.bilibili.com/2111268152";
     const FALLBACK_IDENTITY = {
       plugin: "dsh-xcj",
       version: "",
-      author: { platform: "哔哩哔哩", name: AUTHOR_NAME, uid: AUTHOR_UID, url: AUTHOR_URL },
-      stamp: "XCJ-AUTHOR-2026-12-17 · " + AUTHOR_NAME + " · 哔哩哔哩 UID " + AUTHOR_UID,
-      watermark: "© 2026 " + AUTHOR_NAME + " · B站 UID " + AUTHOR_UID + " · dsh-xcj",
+      user: { platform: "哔哩哔哩", name: USER_NAME, uid: USER_UID, url: USER_URL },
+      stamp: "XCJ-USER-2026-12-17 · " + USER_NAME + " · 哔哩哔哩 UID " + USER_UID,
+      watermark: "© 2026 " + USER_NAME + " · B站 UID " + USER_UID + " · dsh-xcj",
       hash: null,
       tools: [],
     };
@@ -97,8 +97,8 @@ window.__ModuleLoader__.load({
     }
 
     function IdentityCard(props) {
-      const id = props && props.identity && props.identity.author ? props.identity : FALLBACK_IDENTITY;
-      const a = id.author || FALLBACK_IDENTITY.author;
+      const id = props && props.identity && props.identity.user ? props.identity : FALLBACK_IDENTITY;
+      const a = id.user || FALLBACK_IDENTITY.user;
       const hashText = id.hash && id.hash.value ? id.hash.value : "等待服务端下发…";
       const card = {
         marginTop: "12px",
@@ -139,7 +139,7 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", marginBottom: "6px" } },
-          h("strong", null, "作者身份验证"),
+          h("strong", null, "用户身份验证"),
           h(
             "span",
             { style: { fontSize: "12px", opacity: 0.7 } },
@@ -156,20 +156,20 @@ window.__ModuleLoader__.load({
             h(
               "a",
               {
-                href: a.url || AUTHOR_URL,
+                href: a.url || USER_URL,
                 target: "_blank",
                 rel: "noreferrer noopener",
                 style: { color: "inherit", fontWeight: 600, textDecoration: "underline" },
                 title: "哔哩哔哩主页",
               },
-              a.name || AUTHOR_NAME
+              a.name || USER_NAME
             )
           ),
-          h("span", { style: mono }, "数字码（UID）：" + (a.uid || AUTHOR_UID)),
+          h("span", { style: mono }, "数字码（UID）：" + (a.uid || USER_UID)),
           h(
             "span",
             { style: { opacity: 0.75 } },
-            "平台：" + (a.platform || "哔哩哔哩") + " · 主页：" + (a.url || AUTHOR_URL)
+            "平台：" + (a.platform || "哔哩哔哩") + " · 主页：" + (a.url || USER_URL)
           )
         ),
         h(
@@ -223,10 +223,10 @@ window.__ModuleLoader__.load({
           "学创机（XCJ） v" +
             (id.version || "—") +
             " · B站 · " +
-            (a.name || AUTHOR_NAME) +
+            (a.name || USER_NAME) +
             " · UID " +
-            (a.uid || AUTHOR_UID) +
-            "。哈希逐字段重算可得，见 README「作者身份与校验」。"
+            (a.uid || USER_UID) +
+            "。哈希逐字段重算可得，见 README「用户身份与校验」。"
         )
       );
     }
@@ -343,7 +343,7 @@ window.__ModuleLoader__.load({
           "div",
           { style: head },
           h("strong", null, "学创机 · 每轮规矩开关"),
-          h("span", { style: { fontSize: "12px", opacity: 0.6 } }, state.loading ? "读取中…" : state.saving ? "保存中…" : "本 profile 生效")
+          h("span", { style: { fontSize: "12px", opacity: 0.6 } }, state.loading ? "读取中…" : state.saving ? "保存中…" : "当前 profile 生效")
         ),
         ...ROWS.map((r) =>
           h(
@@ -373,7 +373,7 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { style: foot },
-          "打开时＝提示词规则＋插件层硬闸（拦工具调用）；关＝不注入也不拦。硬闸拦不住模型直接收尾不再调工具的情况，那种漏网由 查-用向落实.ps1 事后查。默认关闭，本 profile 各自设置，重启后保留。"
+          "打开时＝提示词规则＋插件层硬闸（拦工具调用）；关＝不注入也不拦。硬闸拦不住模型直接收尾不再调工具的情况。默认关闭，每个 profile 各自设置，重启后保留。"
         )
       );
     }

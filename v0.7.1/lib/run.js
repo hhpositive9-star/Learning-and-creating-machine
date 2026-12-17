@@ -93,7 +93,7 @@ export function gateCheck(stageId, card = {}) {
       }
       if (card.falsifiable !== true) missing.push("能被判错");
       if (!has(card.failureCondition)) missing.push("失效条件");
-      // v3：三条里第三条「没参与的人用一次」或「自己实验做验证」二选一（2026-12-14 用户：推演也算创造理论，要么自己实验做验证）。
+      // 第三条「没参与的人用一次」或「自己实验做验证」二选一。
       if (card.usedByOutsider !== true && card.selfTested !== true) missing.push("没参与的人用过／自己实验验证（二选一）");
       return missing.length
         ? { ok: false, why: `缺：${missing.join("、")}` }

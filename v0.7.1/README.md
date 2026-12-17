@@ -1,19 +1,20 @@
 # 学创机（XCJ · dsh-xcj）
 
-> 一句话：DSH 插件，把「学习与创造机」的流水线装成十九个工具。机器只做事实动作；判断归「控卡位」——用户、智能体，或别人本地的大模型。
+> 一句话：DSH 插件，把「学习与创造机」的流水线装成十九个工具。机器只做事实动作；判断归「控卡位」——用户、智能体，或其他用户（或本地大模型）。
 >
 > 使用前请先读：[使用风险与安全使用声明](DISCLAIMER.md)。
+>
+> 称呼：本文里「用户」指这套库的主人，「智能体」指 AI 模型，「其他用户」指使用本插件副本的其他人。
 
-## 〇、名字与历史说明
+## 〇、版本说明
 
-- 本项目从 **2026 年 11 月初**开始，在记忆库里慢慢演变完善；**插件代码记录从 2026-12-11 从体系里剥离出来**那天起（之前都在脚本和窗口里）。
-- 0.6.0 改名：包名 `dsh-kn` → `dsh-xcj`；19 个工具 `kn_*` → `xcj_*`；配置条 id `kn` → `xcj`；同源路由 `/dsh-kn/settings/*` → `/dsh-xcj/settings/*`；环境变量 `KN_*` → `XCJ_*`。改名不改功能、不改库里的数据格式；旧日记、旧交接条、旧账行、旧软著材料保留旧名作历史。
+- 0.6.0：包名、19 个工具、配置 id、同源路由、环境变量统一改为 `xcj` 前缀；不改功能与库里的数据格式。
 - 0.7.0：面板两个开关从「只改提示词」升级为「提示词＋插件层硬闸」（开关打开时真的拦工具调用）；`xcj_check4` 网络从单源 Bing RSS 扩成多源并发；许可定为 MIT；新增新手安装包与最小示例库。
-- 0.7.1：插件详情页面板加「作者身份验证」区块——B站名「想出的昵称全存在」、数字码 UID「2111268152」、身份戳、水印、整份身份记录 SHA-256，以及 19 个工具各自的实现模块 SHA-256（只公开 B站名与数字码，不含真实姓名）；新增同源路由 `/dsh-xcj/identity`，`/dsh-xcj/settings/describe` 也带 `identity` 字段。同时清掉源码与文档里的本机绝对路径：默认库根改由插件配置 `root` / `XCJ_ROOT` 提供（源码不写死本机路径）。
+- 0.7.1：插件详情页面板加「用户身份验证」区块——B站名「想出的昵称全存在」、数字码 UID「2111268152」、身份戳、水印、整份身份记录 SHA-256，以及 19 个工具各自的实现模块 SHA-256；新增同源路由 `/dsh-xcj/identity`，`/dsh-xcj/settings/describe` 也带 `identity` 字段。同时清掉源码与文档里的本地绝对路径：默认库根改由插件配置 `root` / `XCJ_ROOT` 提供。
 
 ## 一、三步装好
 
-1. 把 `dsh-xcj` 目录放到本机任意位置（例如 `<插件目录>\dsh-xcj`）。
+1. 把 `dsh-xcj` 目录放到任意位置（例如 `<插件目录>\dsh-xcj`）。
 2. DSH 里打开 **Plugins > Add plugin**，选这个目录；或在会话里让支持工具调用的模型执行 `plugin_manager install_bundle target=<目录>`。
 3. 重启 DSH（工具清单在进程启动时定）。新会话里说「体检」或「查一下 先立网」，看工具在不在。
 
@@ -68,11 +69,11 @@ xcj_init root=D:\my-kit
 ## 四、判据（不替用户把关）
 
 - 机器只判「有没有、齐不齐、在不在」，不判「好不好、要不要」。
-- 每条判断都停在控卡位；控卡位可以是用户、智能体，或别人本地的大模型。
+- 每条判断都停在控卡位；控卡位可以是用户、智能体、其他用户或本地大模型。
 - `xcj_run` 四道自动闸：校验缺出处/枝位/能判真假 → blocked；融入缺枝位 → blocked；入库没判过 → 不收；创造缺三条验收 → blocked（v3 认「没参与的人用过 或 自己实验验证 selfTested」）。
 - 维护：`xcj_grow` 只报数不合卡（合卡归控卡位判断）；`xcj_orphan` 只读清点；`xcj_decay` 扫描候选，判后写卡尾＋降档账。
 - 红了先修，别边红边造。
-- 用向（2026-12-15 用户 m04666 立；2026-12-16 加面板开关；0.7.0 起带插件层硬闸）：用之前也要学；「每个有工具调用的轮必须联网一次」（`xcj_check4` 网络 / `web_search` 等）和「这一轮用了 `xcj_*` 工具就在同轮用 `xcj_link` 补一条边」这两条，由插件详情页两个开关控制（默认关，本机开着）。开关打开时同时改提示词并拦工具调用：没先联网时非联网工具调用被拒（`NET_FIRST`），用了卡还没补边时非 `xcj_link` 工具调用被拒（`LINK_FIRST`）。**边界**：插件层只拦工具调用；模型用了卡后直接文字收尾、不再调工具的漏网，硬闸拦不到，由 `查-用向落实.ps1` 事后查红。本机制经控制面 `ctx.tools.guard` 实现，开关关＝不拦。
+- 用向（可选，0.7.0 起带插件层硬闸）：用之前也要学；「每个有工具调用的轮必须联网一次」（`xcj_check4` 网络 / `web_search` 等）和「这一轮用了 `xcj_*` 工具就在同轮用 `xcj_link` 补一条边」这两条，由插件详情页两个开关控制（默认关）。开关打开时同时改提示词并拦工具调用：没先联网时非联网工具调用被拒（`NET_FIRST`），用了卡还没补边时非 `xcj_link` 工具调用被拒（`LINK_FIRST`）。**边界**：插件层只拦工具调用；模型用了卡后直接文字收尾、不再调工具时不会触发拦截。本机制经控制面 `ctx.tools.guard` 实现，开关关＝不拦。
 
 ## 五、换机器用（环境变量，都不强求）
 
@@ -85,7 +86,7 @@ xcj_init root=D:\my-kit
 | `XCJ_SEARCH_SOURCES` | `bing-rss,so360,hn,stackexchange,crossref,github` | `xcj_check4` 用哪些网络源（逗号分隔）；只留 `bing-rss` 可退回单源 |
 | `XCJ_LOG` | 系统临时目录下 `dsh-xcj-load.log` | 插件加载日志（失败不影响主流程） |
 | `XCJ_TEST_TMP` | 系统临时目录（不可写时退回当前目录/插件目录） | `node test.mjs` 的临时目录；`XCJ_TEST_KEEP=1` 保留现场不乱清 |
-| （测试不读真库） | — | `node test.mjs` 自造小树，不依赖本机真库；换机器不配路径也能跑 |
+| （测试不读真库） | — | `node test.mjs` 自造小树，不依赖真实库；换机器不配路径也能跑 |
 
 测试命令：`node test.mjs`（任意目录、任意系统都能跑；不需要 DSH 宿主）。
 
@@ -99,14 +100,13 @@ xcj_init root=D:\my-kit
 | 同轮补边 | 提示词：这一轮用了 `xcj_*` 工具（`xcj_link` 自身不算）就在同轮用 `xcj_link` 补一条边；硬闸：用了卡后、补边前，除 `xcj_link` 外的工具调用被拒（`LINK_FIRST`） | 关 |
 
 - 开关打开时既写提示词也真的拦（插件层 `ctx.tools.guard`，按会话的轮记状态：新一条用户消息重置；联网工具通过即记联网完成；`xcj_*` 用卡通过即记待补边；`xcj_link` 通过即清待补边）。关着时不写也不拦。
-- **硬闸拦不到的地方**：模型用了卡后不调工具、直接文字收尾——插件层没有下一次工具调用可拦，这种漏网由 `查-用向落实.ps1` 事后查红；别把硬闸当全量保险。
+- **硬闸拦不到的地方**：模型用了卡后不调工具、直接文字收尾——插件层没有下一次工具调用可拦，别把硬闸当全量保险。
 - 改了立刻生效（下一次工具调用起），配置写在当前 profile，重启后保留；换 profile 各自设置。
-- 本机两个都开；普通用户默认两个都关。
-- 对应 `Config` 字段：`netEachTurn`、`linkEachTurn`（`.volatile()` 布尔）、`root`（可选字符串，默认空＝按上面顺序回落；本机自己的库路径只写在 profile 配置里，不进源码/发布包）。同源路由：`/dsh-xcj/settings/describe`（GET）、`/dsh-xcj/settings/mutate`（POST，body 如 `{"netEachTurn":true}`）。
+- 对应 `Config` 字段：`netEachTurn`、`linkEachTurn`（`.volatile()` 布尔）、`root`（可选字符串，默认空＝按上面顺序回落）。同源路由：`/dsh-xcj/settings/describe`（GET）、`/dsh-xcj/settings/mutate`（POST，body 如 `{"netEachTurn":true}`）。
 
-## 七、定时学习与维护（本机自用习惯，可选）
+## 七、定时任务（可选）
 
-本机用户给这台机器设了每天定时学（读史书、读政治）和定时维护（体检、清账、巡查）——这是用户的操作方法，不是插件要求。别的用法不一定这样；不设定时任务，手动说一声同样能跑同样的工具。
+插件不要求设定时任务。用户或其他用户可自行在 DSH 里配置定时任务来调用本插件工具；不设定时任务时，手动调用同样可用。
 
 ## 八、兼容与许可
 
@@ -127,29 +127,29 @@ dsh-xcj/
 └─ README.md
 ```
 
-## 十、新手安装包与最小示例库（0.7.0 起）
+## 十、新手安装包与最小示例库（0.7.1 起）
 
-发布目录里的 `dsh-xcj-0.7.0-新手包.zip` 解压后有三样：
+发布目录里的 `dsh-xcj-0.7.1-新手包.zip` 解压后有三样：
 
 - `dsh-xcj/`：插件源（把整个目录用 Plugins > Add plugin 装进来，或 `plugin_manager install_bundle target=<目录>`）。
 - `示例库-最小/`：`xcj_init` 生成的最小树，可以直接用：每句带 `root=<示例库-最小 的绝对路径>`，或设环境变量 `XCJ_ROOT`。
 - `新手三步.md`：装、设库、第一句怎么问。
 
-## 十一、作者身份与校验（0.7.1 起）
+## 十一、用户身份与校验（0.7.1 起）
 
-作者身份只公开 B站名与数字码，不写真实姓名：
+用户身份信息（原版用户；其他用户可据此核验插件副本是否被改过）：
 
 | 项 | 值 |
 |---|---|
 | B站名 | 想出的昵称全存在 |
 | 数字码（UID） | 2111268152 |
 | 主页 | https://space.bilibili.com/2111268152 |
-| 身份戳 | `XCJ-AUTHOR-2026-12-17 · 想出的昵称全存在 · 哔哩哔哩 UID 2111268152` |
+| 身份戳 | `XCJ-USER-2026-12-17 · 想出的昵称全存在 · 哔哩哔哩 UID 2111268152` |
 | 水印 | `© 2026 想出的昵称全存在 · B站 UID 2111268152 · dsh-xcj v<版本号>` |
-| 整份身份哈希 | 身份记录字段（schema/plugin/version/date/author/stamp/watermark/tools）按固定顺序组成 canonical JSON 后的 SHA-256（64 位十六进制） |
+| 整份身份哈希 | 身份记录字段（schema/plugin/version/date/user/stamp/watermark/tools）按固定顺序组成 canonical JSON 后的 SHA-256（64 位十六进制） |
 | 工具哈希 | 每个工具对应实现模块文件的 SHA-256（19 个工具：`tools[]` 每项含 `name`、`module`、`sha256`）；同一模块供多个工具时哈希相同（如 `card.js` 供 `xcj_hand`/`xcj_take`/`xcj_link`） |
 
-- 面板（Plugins 里打开 dsh-xcj 详情页）在开关下面显示「作者身份验证」卡片：B站名（可点主页）、数字码、身份戳、水印和整份身份 SHA-256；下面折叠区「工具哈希」列出 19 个工具名、模块路径和各自 SHA-256。
+- 面板（Plugins 里打开 dsh-xcj 详情页）在开关下面显示「用户身份验证」卡片：B站名（可点主页）、数字码、身份戳、水印和整份身份 SHA-256；下面折叠区「工具哈希」列出 19 个工具名、模块路径和各自 SHA-256。
 - 同源路由：`GET /dsh-xcj/identity` 返回整份身份 JSON；`GET /dsh-xcj/settings/describe` 的 `value.identity` 也带同一份。`lib/identity.js` 是对外唯一的身份来源，`package.json` 的 `author` / `homepage` 与它一致。
 - 校验方法：取 `/dsh-xcj/identity` 的返回去掉 `hash` 字段，或直接跑：
 
@@ -164,22 +164,22 @@ node -e "import('./lib/identity.js').then(m=>{const i=m.buildIdentity(JSON.parse
 
 | 工具 | 模块 | SHA-256（文件内容） |
 |---|---|---|
-| xcj_init | `lib/init.js` | `169afb57f9085eaa9b289dbfd27ace2035283731e4e09f1d51ef532f86791d1f` |
+| xcj_init | `lib/init.js` | `b24bebbe90b8d4213256ade51c9da028f79ca18fc9cf923896ea96be3b4b8cbd` |
 | xcj_lookup | `lib/scan.js` | `23303d1d6856dc2ad1eb05d7e873b54587a12e3d23333d2e6151e878ed8eb452` |
 | xcj_hand | `lib/card.js` | `f8443a7c2374e9aba7bfb68c2e9abaa6e9e65eba5ac5b2aaf984f08ecc62e9d4` |
 | xcj_take | `lib/card.js` | `f8443a7c2374e9aba7bfb68c2e9abaa6e9e65eba5ac5b2aaf984f08ecc62e9d4` |
-| xcj_ledger | `lib/ledger.js` | `372299a21afd02ae569f391d45695bd8dcb50dda8380a8f3ab115536022261fd` |
-| xcj_doctor | `lib/doctor.js` | `cec32e1de1da5268fb3b8edc9392c55966001f49895381f016a14f9ccdb5c9a0` |
+| xcj_ledger | `lib/ledger.js` | `b0d0972b0f566fc6e625eb3fbd3afee247996fcbc4b929414cbd56de6aa2fd8c` |
+| xcj_doctor | `lib/doctor.js` | `1487ca6a99a1f1cb968ca52f5f9978c0b109140f2cd40f93faf5867334ccb312` |
 | xcj_link | `lib/card.js` | `f8443a7c2374e9aba7bfb68c2e9abaa6e9e65eba5ac5b2aaf984f08ecc62e9d4` |
-| xcj_borrow | `lib/borrow.js` | `5409b8848219d97e22537bed1786e672dab3b53391b6fc4ce68a43541917d55c` |
-| xcj_patrol | `lib/patrol.js` | `00583c560efe2901f2b8511cef63c20e2f79542a1f14332aff9327177c62cac6` |
-| xcj_grow | `lib/grow.js` | `643bb0fee5dbf7127eeaa5797e8ca5769e24a2d15ecc2a9628dbe1d4001ce60f` |
+| xcj_borrow | `lib/borrow.js` | `427a1fa9a08a64ce05f3841e1baef24c7867f6fae00dc20a775fad1e66d39c4b` |
+| xcj_patrol | `lib/patrol.js` | `662972d6189a330792d7e5af9565c36414f9365ddaa097a94733cad8733dbf1d` |
+| xcj_grow | `lib/grow.js` | `f1888d0e3cdacc9363846f44f01de693488e555e895e99bce7d4b4d2c9c799be` |
 | xcj_gate | `lib/gate.js` | `770f6e08ce080c9fd858fd2a30f810499ddbdb9946acce73dd243fbdb5b1be48` |
-| xcj_run | `lib/run.js` | `6a4f82c9841e3175ddceb0a05b8bcae429361ee38320e93660bce7b2fadf7e9f` |
+| xcj_run | `lib/run.js` | `7fbd60ab173cf8c50789050b0073d037542aa56e38c27377c04cc3c5c2b95ca0` |
 | xcj_move | `lib/move.js` | `587899093c23b38c04aca69a003d22bba5c3e47c78c7f8a6185731e3cad3b76d` |
 | xcj_level | `lib/level.js` | `3fa9c96b69234b66d35457916721cf77f3941dda2fb3adf23668a923caddda80` |
 | xcj_up | `lib/up.js` | `c092ff95e8b6b1c9b73cddac864212dabed6f233294bfd2c877705af6d87be04` |
-| xcj_two | `lib/two.js` | `68bbbf49e12f122e0e5f61ee758c5e65eeb3d1b9baa6876b4900435ac5bd6cee` |
-| xcj_check4 | `lib/net.js` | `599505df43395267e70f9ffb34251e41b2a8657311380dc93c96fd88d0cfdfb2` |
-| xcj_orphan | `lib/maint.js` | `9ce22c8b71766495ec498dbc5f66f39e6aebf9d2914eb791f987ccffddc4e5af` |
-| xcj_decay | `lib/maint.js` | `9ce22c8b71766495ec498dbc5f66f39e6aebf9d2914eb791f987ccffddc4e5af` |
+| xcj_two | `lib/two.js` | `a28aa518074504bb1130e0f058ec74644e16d200ef7ebac748f5bf54492cfdd6` |
+| xcj_check4 | `lib/net.js` | `cfead1b7c53f5c6ebc06fd3a3a53e42c96d54f90cff8af8f418bf7d82b3d0a14` |
+| xcj_orphan | `lib/maint.js` | `13511ecf0b10410f394d7e38461cccd397d51fd74b0415deb662a7886cdd891a` |
+| xcj_decay | `lib/maint.js` | `13511ecf0b10410f394d7e38461cccd397d51fd74b0415deb662a7886cdd891a` |

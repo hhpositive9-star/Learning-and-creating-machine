@@ -3,7 +3,7 @@
 // 0.7.0 起：开关同时控制注入模型的提示词 与 插件层硬闸（guard.js，拦工具调用）。
 //   netEachTurn  = 每个有工具调用的轮必须联网一次（xcj_check4 网络 / web_search）
 //   linkEachTurn = 这一轮用了 xcj_* 工具（xcj_link 自身不算）就要先补边才能继续调别的工具
-// 默认关闭；本机在插件页把两个都打开（2026-12-16 用户 m01376）。
+// 默认关闭。
 
 export const DEFAULT_SETTINGS = Object.freeze({
   netEachTurn: false,
@@ -33,7 +33,7 @@ export function readXcjConfig(config) {
   return out;
 }
 
-// 0.7.1 起：可选默认库根目录放在 profile 配置里，源码不写死本机路径。
+// 0.7.1 起：可选默认库根目录放在 profile 配置里，源码不写死路径。
 export function readLibraryRoot(config) {
   const source = config && typeof config === "object" ? config : {};
   const raw = unwrap(source.root);
@@ -71,19 +71,19 @@ export function usageRules(config) {
   }
   if (s.linkEachTurn) {
     parts.push(
-      "③这一轮用了 xcj_* 工具（xcj_link 自身不算）就在同轮用 xcj_link 补一条边（源=卡或方法，目标=题:用在哪，为什么连=这次怎么用上的，哪次走过=这次），把这一轮用到的卡出边／入边补全；连谁／为什么归控卡位，机器只记；开关打开时插件层硬闸会拦下用了卡之后、补边之前的非 xcj_link 工具调用（模型直接收尾不调工具的情况拦不到，由 查-用向落实.ps1 事后查）"
+      "③这一轮用了 xcj_* 工具（xcj_link 自身不算）就在同轮用 xcj_link 补一条边（源=卡或方法，目标=题:用在哪，为什么连=这次怎么用上的，哪次走过=这次），把这一轮用到的卡出边／入边补全；连谁／为什么归控卡位，机器只记；开关打开时插件层硬闸会拦下用了卡之后、补边之前的非 xcj_link 工具调用（仅拦工具调用；模型直接收尾不再调工具时不会触发拦截）"
     );
   }
   const noSwitch = !s.netEachTurn && !s.linkEachTurn;
   const head = noSwitch
-    ? "每次互动（2026-12-15 用户 m04666 立；0.7.0 起面板开关同时控制提示词与插件层硬闸；当前两个开关均关闭，按轮硬判不生效）"
-    : "每次互动（2026-12-15 用户 m04666 立；0.7.0 起面板开关同时控制提示词与插件层硬闸）";
+    ? "每次互动（由插件详情页两个开关控制提示词与插件层硬闸；当前两个开关均关闭，按轮规则不生效）"
+    : "每次互动（由插件详情页两个开关控制提示词与插件层硬闸）";
   let tail = "";
   if (noSwitch) {
     tail = "互动仍按上面四步做；联网与同轮补边不按轮强制，也不拦工具调用，需要时自行调用 xcj_check4 / web_search / xcj_link，或在插件页打开「每轮先联网」「同轮补边」两个开关。";
   } else {
-    if (!s.netEachTurn) tail += "（「每轮先联网」开关关闭：本 profile 不按轮强制联网。）";
-    if (!s.linkEachTurn) tail += "（「同轮补边」开关关闭：本 profile 不按轮强制补边。）";
+    if (!s.netEachTurn) tail += "（「每轮先联网」开关关闭：当前 profile 不按轮强制联网。）";
+    if (!s.linkEachTurn) tail += "（「同轮补边」开关关闭：当前 profile 不按轮强制补边。）";
   }
   const line = `${head}：${parts.join(" ")}${tail ? " " + tail : ""}`;
   return line.endsWith("。") ? line : line + "。";

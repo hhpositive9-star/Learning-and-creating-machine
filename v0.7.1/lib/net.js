@@ -335,8 +335,7 @@ export async function bingRss(q, { count = MAX_HITS, timeoutMs = TIMEOUT_MS, fet
 
 /**
  * 查内外：只分两层——本地（库内扫描）／网络（多源公开页）。
- * 2026-12-14 用户 m03028：三层分不出来就不硬分，只区分内外。
- * 2026-12-17 0.7.0：网络从单源 Bing RSS 扩成多源并发（见 DEFAULT_SOURCES）。
+ * 三层分不出来就不硬分，只区分内外；网络默认多源并发（见 DEFAULT_SOURCES）。
  * @param {string} root 学创机根
  * @param {string} q 查的词或句
  * @param {{count?: number, roots?: string[], sources?: string[], timeoutMs?: number, fetchImpl?: Function}} opts
