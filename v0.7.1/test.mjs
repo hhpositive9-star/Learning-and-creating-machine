@@ -30,7 +30,7 @@ import {
   validateSettingPatch,
 } from "./lib/settings.js";
 import {
-  USER,
+  AUTHOR,
   IDENTITY_DATE,
   IDENTITY_SCHEMA,
   buildIdentity,
@@ -913,20 +913,20 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   check("net：单源失败记 error 且全失败报错", m2.okCount === 0 && m2.hits.length === 0 && m2.sourceResults[0].ok === false && /HTTP 403/.test(m2.error));
 }
 
-// ── 用户身份与面板防伪（identity.js）──
+// ── 作者身份与面板防伪（identity.js）──
 {
   const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
   const id = buildIdentity(pkg.version);
   check(
-    "identity：用户B站名与数字码",
-    USER.name === "想出的昵称全存在" && USER.uid === "2111268152" && USER.url === "https://space.bilibili.com/2111268152"
+    "identity：作者B站名与数字码",
+    AUTHOR.name === "想出的昵称全存在" && AUTHOR.uid === "2111268152" && AUTHOR.url === "https://space.bilibili.com/2111268152"
   );
   check("identity：版本取 package.json 且 schema/date 固定", id.version === pkg.version && id.plugin === "dsh-xcj" && id.schema === IDENTITY_SCHEMA && id.date === IDENTITY_DATE);
   check(
     "identity：身份戳含B站名与UID",
-    id.stamp.includes(USER.name) && id.stamp.includes(USER.uid) && id.stamp.includes("XCJ-USER-" + IDENTITY_DATE)
+    id.stamp.includes(AUTHOR.name) && id.stamp.includes(AUTHOR.uid) && id.stamp.includes("XCJ-AUTHOR-" + IDENTITY_DATE)
   );
-  check("identity：水印含B站名、UID 与版本", id.watermark.includes(USER.name) && id.watermark.includes(USER.uid) && id.watermark.includes("v" + pkg.version));
+  check("identity：水印含B站名、UID 与版本", id.watermark.includes(AUTHOR.name) && id.watermark.includes(AUTHOR.uid) && id.watermark.includes("v" + pkg.version));
   const recomputed = createHash("sha256")
     .update(
       JSON.stringify({
@@ -934,7 +934,7 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
         plugin: id.plugin,
         version: id.version,
         date: id.date,
-        user: id.user,
+        author: id.author,
         stamp: id.stamp,
         watermark: id.watermark,
         tools: id.tools,
@@ -949,28 +949,28 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
       plugin: id.plugin,
       version: id.version,
       date: id.date,
-      user: id.user,
+      author: id.author,
       stamp: id.stamp,
       watermark: id.watermark,
       tools: id.tools,
     })
   );
-  check("identity：verifyIdentity 通过且能抓到篡改", verifyIdentity(id) && !verifyIdentity({ ...id, user: { ...id.user, name: "其他用户" } }));
+  check("identity：verifyIdentity 通过且能抓到篡改", verifyIdentity(id) && !verifyIdentity({ ...id, author: { ...id.author, name: "其他用户" } }));
   check(
     "identity：身份记录只含公开字段",
-    Object.keys(id.user).join(",") === "platform,name,uid,url" &&
-      !("realName" in id.user) &&
+    Object.keys(id.author).join(",") === "platform,name,uid,url" &&
+      !("realName" in id.author) &&
       Object.keys(pkg.author || {}).sort().join(",") === "name,url"
   );
   check(
     "identity：package.json author/homepage 与身份一致",
-    pkg.author && pkg.author.name === USER.name && pkg.author.url === USER.url && pkg.homepage === USER.url
+    pkg.author && pkg.author.name === AUTHOR.name && pkg.author.url === AUTHOR.url && pkg.homepage === AUTHOR.url
   );
   check("identity：identityLine 格式", identityLine(id).includes("B站 · 想出的昵称全存在 · UID 2111268152") && identityLine(id).includes("v" + pkg.version));
   const clientSrc = readFileSync(new URL("./lib/client.js", import.meta.url), "utf8");
   check(
-    "identity：面板含用户区、身份戳、水印、SHA-256 与工具哈希区",
-    ["用户身份验证", "身份戳", "水印", "SHA-256", "想出的昵称全存在", "2111268152", "data-xcj-identity", "工具哈希", "data-xcj-tools"].every((k) => clientSrc.includes(k))
+    "identity：面板含作者区、身份戳、水印、SHA-256 与工具哈希区",
+    ["作者身份验证", "身份戳", "水印", "SHA-256", "想出的昵称全存在", "2111268152", "data-xcj-identity", "工具哈希", "data-xcj-tools"].every((k) => clientSrc.includes(k))
   );
   const indexSrc = readFileSync(new URL("./lib/index.js", import.meta.url), "utf8");
   check("identity：同源路由注册且 describe/mutate 下发 identity", indexSrc.includes('"/dsh-xcj/identity"') && indexSrc.includes("identity: IDENTITY"));

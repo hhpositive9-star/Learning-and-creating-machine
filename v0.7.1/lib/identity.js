@@ -1,4 +1,4 @@
-// dsh-xcj · 用户身份与校验（0.7.1 起）
+// dsh-xcj · 作者身份与校验（0.7.1 起）
 // 身份戳、水印、SHA-256 哈希三样一起给，任何机器可重算核验。
 // 纯 Node 模块（test.mjs 可单独 import）；浏览器端由 /dsh-xcj/identity 路由或 settings/describe 下发后展示。
 
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 export const IDENTITY_SCHEMA = "xcj.identity.v1";
 export const IDENTITY_DATE = "2026-12-17";
 
-export const USER = Object.freeze({
+export const AUTHOR = Object.freeze({
   platform: "哔哩哔哩",
   name: "想出的昵称全存在",
   uid: "2111268152",
@@ -59,13 +59,13 @@ export function buildIdentity(version = "0.0.0", toolHashes) {
     plugin: "dsh-xcj",
     version: v,
     date: IDENTITY_DATE,
-    user: {
-      platform: USER.platform,
-      name: USER.name,
-      uid: USER.uid,
-      url: USER.url,
+    author: {
+      platform: AUTHOR.platform,
+      name: AUTHOR.name,
+      uid: AUTHOR.uid,
+      url: AUTHOR.url,
     },
-    stamp: `XCJ-USER-${IDENTITY_DATE} · 想出的昵称全存在 · 哔哩哔哩 UID 2111268152`,
+    stamp: `XCJ-AUTHOR-${IDENTITY_DATE} · 想出的昵称全存在 · 哔哩哔哩 UID 2111268152`,
     watermark: `© 2026 想出的昵称全存在 · B站 UID 2111268152 · dsh-xcj v${v}`,
     tools,
   };
@@ -88,7 +88,7 @@ export function verifyIdentity(info) {
 }
 
 export function identityLine(info) {
-  const a = (info && info.user) || USER;
+  const a = (info && info.author) || AUTHOR;
   const v = info && info.version ? info.version : "—";
   return `学创机（XCJ） v${v} · B站 · ${a.name} · UID ${a.uid}`;
 }
