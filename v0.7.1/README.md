@@ -114,7 +114,7 @@ xcj_init root=D:\my-kit
 ## 八、兼容与许可
 
 - DSH `^0.3.0-rc.1`；Node >= 20。
-- 许可：**MIT**（见 `LICENSE`，Copyright (c) 2026 Xuechuangji (XCJ) contributors）。
+- 许可：**MIT**（见 `LICENSE`，Copyright (c) 2026 想出的昵称全存在 · 哔哩哔哩 UID 2111268152）。
 
 ## 九、目录
 
