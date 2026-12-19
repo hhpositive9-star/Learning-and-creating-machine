@@ -1,4 +1,4 @@
-// dsh-xcj 0.7.2 · 插件详情页的三个开关 + 作者身份验证（Client UI）
+// dsh-xcj 0.7.2 · 插件详情页的四个开关 + 作者身份验证（Client UI）
 // 用户：想出的昵称全存在 · 哔哩哔哩 UID 2111268152 · https://space.bilibili.com/2111268152
 // 身份戳：XCJ-AUTHOR-2026-12-17 · 水印：© 2026 想出的昵称全存在 · B站 UID 2111268152
 // 只调用宿主同源路由 /dsh-xcj/settings/describe 与 /dsh-xcj/settings/mutate；
@@ -56,6 +56,11 @@ window.__ModuleLoader__.load({
         key: "intakeGate",
         title: "入库双门",
         desc: "xcj_take 判「放／改」与 xcj_run 的创造闸先查两门：门一·查重（查询词、库内外统计、与旧卡关系）＋门二·实践（真实任务谁/哪次/结果 或 可复现实验 命令/脚本/读数）；缺门或证据不全只写 15-卡包/00-待验区/，不进 15-卡包正式层。关＝不拦。",
+      },
+      {
+        key: "methodGate",
+        title: "方法闸",
+        desc: "xcj_gate 过闸时先答方法块：人机分工／主矛盾／次要矛盾／障碍／盲点／值不值／预期／退路；full 八项，small 只要主矛盾＋值不值，urgent 只要值不值＋退路；值不值须以硬闯/拆小/绕开/不做开头并写理由。机器只查答没答、选项合不合规，不判对不对；关＝旧行为。",
       },
     ];
 
@@ -239,7 +244,7 @@ window.__ModuleLoader__.load({
     function Panel() {
       const [state, setState] = React.useState({
         loading: true,
-        values: { netEachTurn: false, linkEachTurn: false, intakeGate: false },
+        values: { netEachTurn: false, linkEachTurn: false, intakeGate: false, methodGate: false },
         identity: null,
         saving: "",
         error: "",
@@ -258,6 +263,7 @@ window.__ModuleLoader__.load({
                 netEachTurn: value.netEachTurn === true,
                 linkEachTurn: value.linkEachTurn === true,
                 intakeGate: value.intakeGate === true,
+                methodGate: value.methodGate === true,
               },
               identity: value.identity || null,
             }));
@@ -299,6 +305,7 @@ window.__ModuleLoader__.load({
               netEachTurn: value.netEachTurn === true,
               linkEachTurn: value.linkEachTurn === true,
               intakeGate: value.intakeGate === true,
+              methodGate: value.methodGate === true,
             },
             identity: value.identity || s.identity,
           }));
@@ -380,7 +387,7 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { style: foot },
-          "打开时＝提示词规则＋插件层硬闸（拦工具调用）；关＝不注入也不拦。硬闸拦不住模型直接收尾不再调工具的情况。默认关闭，本机三个开关都在 profile 里打开；每个 profile 各自设置，重启后保留。"
+          "打开时＝提示词规则＋插件层硬闸（拦工具调用）；关＝不注入也不拦。硬闸拦不住模型直接收尾不再调工具的情况。默认关闭，本机四个开关都在 profile 里打开；每个 profile 各自设置，重启后保留。"
         )
       );
     }

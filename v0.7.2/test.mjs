@@ -136,6 +136,7 @@ import { checkIntake, describeIntake } from "./lib/intake.js";
 import { growReport } from "./lib/grow.js";
 import { runStep, readState } from "./lib/run.js";
 import { gateCheck } from "./lib/gate.js";
+import { checkMethod, METHOD_MODES, WORTH_OPTIONS } from "./lib/method.js";
 import { moveCheck } from "./lib/move.js";
 import { levelCheck } from "./lib/level.js";
 import { upCheck } from "./lib/up.js";
@@ -690,6 +691,42 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
       clientSrc2.includes('key: "intakeGate"') && clientSrc2.includes("入库双门") && clientSrc2.includes("intakeGate: value.intakeGate === true"),
       "client 第三开关"
     );
+    check(
+      "settings：methodGate 默认关、可解包可补丁",
+      DEFAULT_SETTINGS.methodGate === false &&
+        readXcjConfig({}).methodGate === false &&
+        readXcjConfig({ methodGate: { get: () => true } }).methodGate === true &&
+        readXcjConfig({ methodGate: "yes" }).methodGate === false &&
+        validateSettingPatch({ methodGate: true }).ok &&
+        !validateSettingPatch({ methodGate: "true" }).ok,
+      "methodGate 开关"
+    );
+    const methodText = usageRules({ methodGate: true });
+    check(
+      "settings：开方法闸写进提示词（含盲点与四选一）",
+      methodText.includes("⑤方法闸") &&
+        methodText.includes("blindspot") &&
+        methodText.includes("硬闯/拆小/绕开/不做") &&
+        methodText.includes("small 只要 main＋worth"),
+      methodText.slice(0, 120)
+    );
+    check(
+      "settings：关方法闸不写方法闸规则",
+      !usageRules({}).includes("⑤方法闸") &&
+        usageRules({ netEachTurn: true }).includes("「方法闸」开关关闭") &&
+        usageRules({}).includes("四个开关均关闭"),
+      "关不写方法规则"
+    );
+    check(
+      "index/client：接线 methodGate（Config/execute/第四开关）",
+      indexSrc2.includes("methodGate: z.boolean()") &&
+        indexSrc2.includes("methodGate: readConfiguredSettings().methodGate === true") &&
+        indexSrc2.includes("args.method") &&
+        clientSrc2.includes('key: "methodGate"') &&
+        clientSrc2.includes("方法闸") &&
+        clientSrc2.includes("methodGate: value.methodGate === true"),
+      "methodGate 接线"
+    );
   }
 
   const groot = makeTmp("dsn-xcj-grow-");
@@ -802,6 +839,52 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   check("闸：紧急只过①⑥ → 过", g4.ok === true);
   const g5 = gateCheck({ ...ans, 记账: "已进产出账一行" }, { mode: "full" });
   check("闸：⑧记账可加", g5.line.includes("⑧记账："), g5.line.slice(-24));
+}
+
+// ── 方法论闸（method）：八项、worth 四选一、三档与 methodGate 接线 ──
+{
+  const method = {
+    divide: "机器算数记账，人定目标与价值取舍",
+    main: "先把方法块做成可测的纯逻辑",
+    secondary: "截图与发布先放",
+    obstacles: ["测试写得太松", "用户嫌字段长"],
+    blindspot: "可能漏了模型直接文字收尾、不再调工具这条漏网路",
+    worth: "拆小：先落纯逻辑与负例，再接进 xcj_gate",
+    forecast: "测试全绿、xcj_gate 输出带方法行；失败标准：旧 225 条红",
+    rollback: "备份在 0.7.2-第2.5批-方法论闸-20261219-2333，git 本地提交可退",
+  };
+  const m0 = checkMethod("full", {});
+  check("方法闸：空 → 不过，缺八项", m0.ok === false && m0.missing.length === 8 && m0.invalid.length === 0, m0.missing.join("、"));
+  check("方法闸：八项齐 → 过，输出「方法：」", checkMethod("full", method).ok === true && checkMethod("full", method).line.startsWith("方法：分工="), checkMethod("full", method).line.slice(0, 40));
+  const mNoDivide = { ...method };
+  delete mNoDivide.divide;
+  check("方法闸负例：缺分工 → 不过", checkMethod("full", mNoDivide).ok === false && checkMethod("full", mNoDivide).missing.join("、") === "divide");
+  const mNoBlind = { ...method };
+  delete mNoBlind.blindspot;
+  check("方法闸负例：缺盲点 → 不过", checkMethod("full", mNoBlind).ok === false && checkMethod("full", mNoBlind).missing.includes("blindspot"));
+  const mEmptyObstacle = { ...method, obstacles: ["  ", ""] };
+  check("方法闸负例：障碍全空 → 不过", checkMethod("full", mEmptyObstacle).ok === false && checkMethod("full", mEmptyObstacle).missing.includes("obstacles"));
+  const mBadWorth = { ...method, worth: "值得做，先干起来" };
+  check("方法闸负例：worth 不用四选一 → 不过", checkMethod("full", mBadWorth).ok === false && checkMethod("full", mBadWorth).missing.includes("worth") && checkMethod("full", mBadWorth).invalid.includes("worth"));
+  check("方法闸负例：worth 以「不做硬闯」糊弄 → 不算四选一开头", checkMethod("full", { ...method, worth: "不做硬闯，先看看" }).ok === false);
+  check("方法闸：不做＋理由 → 可过", checkMethod("full", { ...method, worth: "不做：先把它放进待验，等有证据再说" }).ok === true);
+  check("方法闸：small 只要 main＋worth", checkMethod("small", { main: "先抓主要矛盾", worth: "拆小：先写纯逻辑" }).ok === true && METHOD_MODES.small.join(",") === "main,worth");
+  check("方法闸负例：small 缺 worth → 不过且只缺它", checkMethod("small", { main: "先抓主要矛盾" }).missing.join("、") === "worth");
+  check("方法闸：urgent 只要 worth＋rollback", checkMethod("urgent", { worth: "硬闯：只改一行配置", rollback: "备份在改前目录" }).ok === true && METHOD_MODES.urgent.join(",") === "worth,rollback");
+  check("方法闸负例：urgent 缺退路 → 不过", checkMethod("urgent", { worth: "绕开：先不动" }).ok === false && checkMethod("urgent", { worth: "绕开：先不动" }).missing.includes("rollback"));
+  check("方法闸负例：未知 mode 回退 full", checkMethod("wild", { main: "a", worth: "不做：b" }).mode === "full" && checkMethod("wild", { main: "a", worth: "不做：b" }).ok === false);
+  check("方法闸负例：method 不是对象 → 当空", checkMethod("small", null).ok === false && checkMethod("small", ["main"]).ok === false);
+  check("方法闸：WORTH_OPTIONS 四项", WORTH_OPTIONS.join("/") === "硬闯/拆小/绕开/不做");
+
+  const ans = { 先想: "直接做", 归页: "00-入口:10", 定性: "细则级", 对表: "四层都问过", 判据: "看到什么算成", 落点: "00-产出账", 复述: "用户的原话" };
+  const mOff = gateCheck(ans, { mode: "full", method, methodGate: false });
+  check("方法闸：开关关 → 旧行为不变（不查方法块）", mOff.ok === true && !mOff.line.includes("方法："));
+  const mOnNo = gateCheck(ans, { mode: "full", methodGate: true });
+  check("方法闸负例：开关开、method 未给 → 不过且线里带方法行", mOnNo.ok === false && mOnNo.missing.includes("divide") && mOnNo.line.includes("\n方法："));
+  const mOnGood = gateCheck(ans, { mode: "full", method, methodGate: true });
+  check("方法闸：开关开、七问＋方法八项齐 → 过", mOnGood.ok === true && mOnGood.line.startsWith("闸：") && mOnGood.line.includes("\n方法：分工="), mOnGood.line.slice(-30));
+  const mSmallBad = gateCheck({ 先想: "r", 归页: "r", 落点: "r" }, { mode: "small", method: { main: "m", worth: "随便干" }, methodGate: true });
+  check("方法闸负例：small 的 worth 不合规 → 不过", mSmallBad.ok === false && mSmallBad.missing.includes("worth"));
 }
 
 // ── 成法（move）：剥→验→移→连 ──

@@ -65,11 +65,12 @@ export const Config = z.object({
   netEachTurn: z.boolean().default(false).volatile(),
   linkEachTurn: z.boolean().default(false).volatile(),
   intakeGate: z.boolean().default(false).volatile(),
+  methodGate: z.boolean().default(false).volatile(),
   root: z.string().default(""),
 });
 // 默认库根目录解析顺序：显式 root 参数 > XCJ_ROOT 环境变量 > 插件配置 root > 当前工作目录。
 let readConfiguredRoot = () => "";
-let readConfiguredSettings = () => ({ netEachTurn: false, linkEachTurn: false, intakeGate: false });
+let readConfiguredSettings = () => ({ netEachTurn: false, linkEachTurn: false, intakeGate: false, methodGate: false });
 
 function pickRoot(args) {
   const raw = args && args.root ? String(args.root).trim() : "";
@@ -714,7 +715,7 @@ function buildGateTool() {
   return defineTool({
     name: "xcj_gate",
     description:
-      "学创机·七问闸（动手前必过）：把 ①先想 ②归页 ③定性 ④对表 ⑤判据 ⑥落点 ⑦复述 逐项答一遍（可加 ⑧记账），机器只查每项有没有答，答得对不对归控卡位。三档：full=七问全答；small=小事只过①②⑥；urgent=紧急只过①⑥。输出一行「闸：①…⑦…」。",
+      "学创机·七问闸（动手前必过）：把 ①先想 ②归页 ③定性 ④对表 ⑤判据 ⑥落点 ⑦复述 逐项答一遍（可加 ⑧记账），机器只查每项有没有答，答得对不对归控卡位。三档：full=七问全答；small=小事只过①②⑥；urgent=紧急只过①⑥。开关 methodGate 打开时，还要答 method 方法块（分工 divide／主矛盾 main／次要 secondary／障碍 obstacles／盲点 blindspot／值不值 worth／预期 forecast／退路 rollback；full 八项全答，small 只要 main＋worth，urgent 只要 worth＋rollback；worth 须以 硬闯/拆小/绕开/不做 开头并写理由），输出在「闸：」下一行加「方法：…」。",
     parameters: {
       answers: {
         type: "object",
@@ -726,6 +727,12 @@ function buildGateTool() {
         type: "string",
         enum: ["full", "small", "urgent"],
         description: "可选。全答=full（默认）；小事=small（只要①②⑥）；紧急=urgent（只要①⑥）。",
+      },
+      method: {
+        type: "object",
+        additionalProperties: true,
+        description:
+          "可选（methodGate 开关打开时必填）。方法块：divide 人机分工、main 主要矛盾、secondary 次要矛盾、obstacles 障碍清单（可字符串或字符串数组）、blindspot 盲点（可能被自己的逻辑先排除的因素）、worth 值不值（以 硬闯/拆小/绕开/不做 之一开头＋理由）、forecast 行动前预期与判准、rollback 退路。",
       },
     },
     output: {
@@ -749,7 +756,15 @@ function buildGateTool() {
     },
     async execute(args) {
       const ans = args && args.answers && typeof args.answers === "object" ? args.answers : {};
-      return gateCheck(ans, { mode: args && args.mode ? String(args.mode) : "full" });
+      const method =
+        args && args.method && typeof args.method === "object" && !Array.isArray(args.method)
+          ? args.method
+          : null;
+      return gateCheck(ans, {
+        mode: args && args.mode ? String(args.mode) : "full",
+        method,
+        methodGate: readConfiguredSettings().methodGate === true,
+      });
     },
   });
 }
@@ -1269,7 +1284,7 @@ const PROMPT = [
   "- 巡查 `xcj_patrol`：管理员只读巡查——近 N 天动过却不在 目录页/产出账/词表/账/边表 里的角落新件，以及没挂目录页的目录；只报不改。",
   "- 长大 `xcj_grow`：递归数 15-卡包 各组，按卡种前缀认卡（00-/README/_ 不算），按规模分档（零散/单组/该规整，规模线默认 10，可传 min）；只报不改，怎么切由控卡位判。3 不是规矩。",
   "- 循环 `xcj_run`：推进流水线八步，每步报「机器做什么／控卡位判什么／下一步调哪个工具」；维护之后自动回立网，成环。创造这一步的自动闸要 `fourLayer`（四层各答「空在哪」：库/别人/人类/世界）＋三条验收齐（v3＝没参与的人用过 或 自己实验验证，二选一）＋开关 `intakeGate` 打开时的入库双门（`dedup` 查重＋`practice` 实践）才放行。",
-  "- 闸 `xcj_gate`：动手前七问（①先想 ②归页 ③定性 ④对表 ⑤判据 ⑥落点 ⑦复述，可加 ⑧记账）逐项答、机器查每项有没有答，输出一行「闸：」。小事用 `mode=small`（只要①②⑥），紧急用 `mode=urgent`（只要①⑥）。",
+  "- 闸 `xcj_gate`：动手前七问（①先想 ②归页 ③定性 ④对表 ⑤判据 ⑥落点 ⑦复述，可加 ⑧记账）逐项答、机器查每项有没有答，输出一行「闸：」。小事用 `mode=small`（只要①②⑥），紧急用 `mode=urgent`（只要①⑥）。开关 `methodGate` 打开时还要答方法块 `method`（人机分工 divide／主矛盾 main／次要 secondary／障碍 obstacles／盲点 blindspot／值不值 worth／预期 forecast／退路 rollback）：full 八项全答；small 只要 main＋worth；urgent 只要 worth＋rollback；worth 须以「硬闯/拆小/绕开/不做」开头＋理由；盲点要写可能被自己逻辑先排除的因素。机器只查答没答、worth 选项合不合规；输出下一行加「方法：…」。",
   "- 成法 `xcj_move`：创造后半段（剥→验→移→连）。剥要一句剥完的；验要「换域用」＋「至少一处不能用」；移要搬四步（新家写全/旧家留针/单向改/补入口）；连要六面（上属/下属/左邻/右邻/前身/后身）。机器只查格填没填，走完五步才算「法」。",
   "- 登记 `xcj_level`：五级登记（形→件→卡→节→枝）。报「现在在第几级、升下一级还缺什么」——形要形句＋n≥2；件要一句＋出处；卡要八格齐＋升格线（格3 按 kind 的格表填够 3 格且首格有字＋②具名答案；形卡旧法 shape+gridCount）；节要同类卡满 3；枝要满 3 节。机器只查格和数，不判内容。",
   "- 往上走 `xcj_up`：每件产出落盘前问「能不能上移一层」——能，写「可上移至 X」＋三关（剥/换/反例）；不能，写「留原处，因 Y」。标签只认三档（域内已用／桌面跨域／实地跨域）或「格式」，不许写「通用」。",

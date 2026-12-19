@@ -1,4 +1,4 @@
-// dsh-xcj 0.7.0 · 面板两个开关的纯逻辑（不依赖宿主，test.mjs 可单独 import）
+// dsh-xcj 0.7.0 · 面板开关的纯逻辑（不依赖宿主，test.mjs 可单独 import）
 //
 // 0.7.0 起：开关同时控制注入模型的提示词 与 插件层硬闸（guard.js，拦工具调用）。
 //   netEachTurn  = 每个有工具调用的轮必须联网一次（xcj_check4 网络 / web_search）
@@ -9,9 +9,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   netEachTurn: false,
   linkEachTurn: false,
   intakeGate: false,
+  methodGate: false,
 });
 
-export const SETTING_KEYS = Object.freeze(["netEachTurn", "linkEachTurn", "intakeGate"]);
+export const SETTING_KEYS = Object.freeze(["netEachTurn", "linkEachTurn", "intakeGate", "methodGate"]);
 
 function unwrap(value) {
   if (value !== null && typeof value === "object" && typeof value.get === "function") {
@@ -80,17 +81,23 @@ export function usageRules(config) {
       "④入库双门（0.7.2 起）：xcj_hand 候选与 xcj_take 放／改 要带 dedup（门一·查重：查询词、库内统计 files/hits、库外统计 ok/total/hits、与旧卡关系 重复/部分重叠/新；零命中也要带统计）与 practice（门二·实践：真实任务谁/哪次/结果，或可复现实验 命令/脚本/读数）；缺门或证据不全只写 15-卡包/00-待验区/，不进 15-卡包 正式层；别的模型说好不算实践；开关关闭＝不拦"
     );
   }
-  const noSwitch = !s.netEachTurn && !s.linkEachTurn && !s.intakeGate;
+  if (s.methodGate) {
+    parts.push(
+      "⑤方法闸（0.7.2 第 2.5 批起）：xcj_gate 过闸时还要答 method 块（人机分工 divide／主要矛盾 main／次要矛盾 secondary／障碍 obstacles／盲点 blindspot／值不值 worth／行动前预期 forecast／退路 rollback）；full 八项全答，small 只要 main＋worth，urgent 只要 worth＋rollback；worth 必须以「硬闯/拆小/绕开/不做」之一开头并写理由；盲点要写「哪些因素可能被自己的逻辑先排除、这条推理本身最可能错在哪」；机器只查答没答、worth 选项合不合规，不判对不对，答完还要让现实与事后对账来验；开关关闭＝不拦"
+    );
+  }
+  const noSwitch = !s.netEachTurn && !s.linkEachTurn && !s.intakeGate && !s.methodGate;
   const head = noSwitch
-    ? "每次互动（由插件详情页开关控制提示词与插件层硬闸；当前三个开关均关闭，按轮规则不生效）"
+    ? "每次互动（由插件详情页开关控制提示词与插件层硬闸；当前四个开关均关闭，按轮规则不生效）"
     : "每次互动（由插件详情页开关控制提示词与插件层硬闸）";
   let tail = "";
   if (noSwitch) {
-    tail = "互动仍按上面四步做；联网、同轮补边与入库双门不按轮强制，也不拦工具调用，需要时自行调用 xcj_check4 / web_search / xcj_link，或在插件页打开「每轮先联网」「同轮补边」「入库双门」开关。";
+    tail = "互动仍按上面四步做；联网、同轮补边、入库双门与方法闸不按轮强制，也不拦工具调用，需要时自行调用 xcj_check4 / web_search / xcj_link，或在插件页打开「每轮先联网」「同轮补边」「入库双门」「方法闸」开关。";
   } else {
     if (!s.netEachTurn) tail += "（「每轮先联网」开关关闭：当前 profile 不按轮强制联网。）";
     if (!s.linkEachTurn) tail += "（「同轮补边」开关关闭：当前 profile 不按轮强制补边。）";
     if (!s.intakeGate) tail += "（「入库双门」开关关闭：当前 profile 不拦入库放／改。）";
+    if (!s.methodGate) tail += "（「方法闸」开关关闭：当前 profile 不要求 xcj_gate 答 method 块。）";
   }
   const line = `${head}：${parts.join(" ")}${tail ? " " + tail : ""}`;
   return line.endsWith("。") ? line : line + "。";

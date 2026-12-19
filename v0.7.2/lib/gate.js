@@ -2,6 +2,9 @@
 // 正本：学习与创造机库内的 00-必过闸-动手前七问.md（七问正文在 QUESTIONS）
 // 机器只查「每一项有没有答」——答得对不对，归控卡位。
 // 三档（同正本 §四）：full=七问全答；small=小事过①②⑥，③④⑤可一句话带过；urgent=紧急只过①⑥。
+// 0.7.2 第 2.5 批：methodGate 打开时再加「方法块」（method.js），并进 ok / missing / line。
+
+import { checkMethod } from "./method.js";
 
 export const QUESTIONS = [
   { id: "先想", short: "①先想", q: "不受任何规矩约束，最直接的做法是什么？一句话写下" },
@@ -23,7 +26,7 @@ function has(v) {
   return v !== undefined && v !== null && String(v).trim().length > 0;
 }
 
-export function gateCheck(answers = {}, { mode = "full" } = {}) {
+export function gateCheck(answers = {}, { mode = "full", method = null, methodGate = false } = {}) {
   const m = MODES[mode] ? mode : "full";
   const required = MODES[m];
   const missing = required.filter((k) => !has(answers[k]));
@@ -32,10 +35,13 @@ export function gateCheck(answers = {}, { mode = "full" } = {}) {
     return `${q.short}：${has(a) ? String(a).replace(/\s+/g, " ").trim() : "（未答）"}`;
   });
   if (has(answers["记账"])) parts.push(`⑧记账：${String(answers["记账"]).replace(/\s+/g, " ").trim()}`);
+  const methodCheck = methodGate ? checkMethod(m, method) : null;
+  const allMissing = methodCheck ? [...missing, ...methodCheck.missing] : missing;
+  const line = "闸：" + parts.join(" ") + (methodCheck ? "\n" + methodCheck.line : "");
   return {
-    ok: missing.length === 0,
+    ok: allMissing.length === 0,
     mode: m,
-    missing,
-    line: "闸：" + parts.join(" "),
+    missing: allMissing,
+    line,
   };
 }
