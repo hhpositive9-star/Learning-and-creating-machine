@@ -1,0 +1,1491 @@
+// dsh-xcj —— 学创机·整机
+// 作者：想出的昵称全存在 · 哔哩哔哩 UID 2111268152 · 身份戳 XCJ-AUTHOR-2026-12-17
+//
+// 六个器官，机器只做事实动作，判断归控卡位（用户、智能体或其他用户）：
+//   骨 xcj_init     给空目录立最小树
+//   查 xcj_lookup   报有没有、在哪一行
+//   递 xcj_hand     把候选判据做成卡（不写盘）
+//   收 xcj_take     收控卡位的判断（放/改/弃）→ 写卡+记账
+//   记 xcj_ledger   单独记账
+//   检 xcj_doctor   体检与成长计数
+//   连 xcj_link     连边（源｜目标｜为什么连｜哪次走过）
+//
+// 平台接口要点：
+//  - 工具注册：ctx.inject(["tools"], (sctx) => sctx.tools.register(defineTool({...})))
+//  - defineTool 字段：name / description / parameters / output{ schema, render } / execute
+//  - 提示注入：ctx.inject(["systemPrompt"], (sctx) => sctx.systemPrompt.section({ name, order, text }))
+//  - 样例：dsh-free-search/lib/index.js:3296-3415、dsh-auto-ledger/lib/index.js:235-236
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import z from "@deepseek-ai/schemastery";
+import { defineTool } from "@deepseek-ai/dsh-tools";
+import { doctor } from "./doctor.js";
+import {
+  DEFAULT_LIMIT,
+  MAX_HITS_PER_TERM,
+  MAX_SCAN_MS,
+  MAX_TERMS,
+  listFiles,
+  resolveRoots,
+  searchFiles,
+} from "./scan.js";
+import { BOOKS, appendRow } from "./ledger.js";
+import { createTree } from "./init.js";
+import { formatHand, writeTake, writeLink } from "./card.js";
+import { runStep } from "./run.js";
+import { gateCheck } from "./gate.js";
+import { growReport } from "./grow.js";
+import { moveCheck } from "./move.js";
+import { levelCheck } from "./level.js";
+import { upCheck } from "./up.js";
+import { twoCheck } from "./two.js";
+import { check4 } from "./net.js";
+import { createGuardState, evaluateGuard } from "./guard.js";
+import { findOrphans, findDecay, writeDecay } from "./maint.js";
+import { writeBorrow } from "./borrow.js";
+import { patrol } from "./patrol.js";
+import { composePrompt, readLibraryRoot, readXcjConfig, validateSettingPatch } from "./settings.js";
+import { buildIdentity } from "./identity.js";
+
+const PLUGIN_ID = "dsh-xcj";
+const PACKAGE_META = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const PLUGIN_VERSION = String(PACKAGE_META.version || "0.0.0");
+const IDENTITY = buildIdentity(PLUGIN_VERSION);
+// Cordis 规定：直接 ctx.tools.register 的插件必须在 export 里声明 inject，
+// 否则报 "cannot get property \"tools\" without inject"。
+// 对照 dsh-soul-md/index.js:50 `const inject = ["systemPrompt", "tools"]`。
+// 0.3.0–0.3.3 全栽在这条上；加载日志在系统临时目录的 dsh-xcj-load.log（可用 XCJ_LOG 改）。
+const inject = ["tools", "systemPrompt", "webServer"];
+// 0.5.5 起：插件详情页两个开关（默认关；改了立刻重建注入提示词）
+// 0.7.0 起：开关同时控制提示词与插件层硬闸（guard.js，拦工具调用）
+// 0.7.1 起：可选默认库根目录 root 放 profile 配置，源码不写死路径。
+export const Config = z.object({
+  netEachTurn: z.boolean().default(false).volatile(),
+  linkEachTurn: z.boolean().default(false).volatile(),
+  root: z.string().default(""),
+});
+// 默认库根目录解析顺序：显式 root 参数 > XCJ_ROOT 环境变量 > 插件配置 root > 当前工作目录。
+let readConfiguredRoot = () => "";
+
+function pickRoot(args) {
+  const raw = args && args.root ? String(args.root).trim() : "";
+  if (raw) return path.resolve(raw);
+  const envRoot = process.env.XCJ_ROOT ? String(process.env.XCJ_ROOT).trim() : "";
+  if (envRoot) return path.resolve(envRoot);
+  const cfgRoot = readConfiguredRoot();
+  if (cfgRoot) return path.resolve(cfgRoot);
+  return process.cwd();
+}
+
+const ROOT_PARAM = {
+  type: "string",
+  description:
+    "可选。学创机根目录；不填时依次取 XCJ_ROOT 环境变量、插件配置 root、当前工作目录。",
+};
+
+function buildInitTool() {
+  return defineTool({
+    name: "xcj_init",
+    description:
+        "学创机·骨（第一器官）：在一个空目录里立最小树——入口（含定义与十九工具表）、动作层六页正文、骨-类目表、边表、卡格式、流水线状态、卡种表、图书馆总纲/管理员/研究员/分区表/借书账、15-卡包、30-文科、31-理科、90-底/历史、三本空账（样本/取用/产出）。只建不删；已存在的文件默认跳过不覆盖。给其他用户用机器时，先跑它。",
+    parameters: {
+      root: { ...ROOT_PARAM, description: "要建到哪棵目录。必填——建其他用户的库时，指到对方那棵目录，不要指到用户自己的库。" },
+      force: { type: "boolean", description: "可选。true＝已存在的文件也覆盖（慎用）。默认 false。" },
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          root: { type: "string" },
+          created: { type: "array", items: { type: "string" } },
+          skipped: { type: "array", items: { type: "string" } },
+        },
+      },
+      render(args, value) {
+        const lines = [`学创机·骨：${value.root}`];
+        lines.push(`新建 ${value.created.length} 项${value.created.length ? "：" + value.created.join("、") : ""}`);
+        lines.push(`跳过 ${value.skipped.length} 项${value.skipped.length ? "（已存在，未覆盖）" : ""}`);
+        return [{ type: "text", text: lines.join("\n") }];
+      },
+    },
+    async execute(args) {
+      return createTree(pickRoot(args), { force: Boolean(args && args.force) });
+    },
+  });
+}
+
+function buildTool() {
+  return defineTool({
+    name: "xcj_lookup",
+    description:
+      "学创机·查（第二器官，只读）：在学创机的文件树里查一个词或一句话，报「有没有、第几件、在哪一行」。返回命中（文件:行号:摘句）和扫描统计。报零也带统计——不许只说「没找到」。",
+    parameters: {
+      terms: {
+        type: "array",
+        items: { type: "string" },
+        description: "要查的 1-5 个词或短句；中文不用空格分隔，原样给。",
+      },
+      limit: {
+        type: "number",
+        description: "每个词最多返回几条命中，默认 8，最多 20。",
+      },
+      roots: {
+        type: "array",
+        items: { type: "string" },
+        description: "可选。学创机根下的子目录名（如 00-动作层、15-卡包），默认扫全树。",
+      },
+      root: ROOT_PARAM,
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          root: { type: "string" },
+          terms: { type: "array", items: { type: "string" } },
+          scanned: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              files: { type: "number" },
+              dirs: { type: "number" },
+              ms: { type: "number" },
+              truncated: { type: "boolean" },
+            },
+          },
+          results: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                term: { type: "string" },
+                count: { type: "number" },
+                overLimit: { type: "boolean" },
+                hits: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    properties: {
+                      file: { type: "string" },
+                      line: { type: "number" },
+                      text: { type: "string" },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      render(args, value) {
+        const lines = [];
+        lines.push("学创机·xcj_lookup（只读）");
+        lines.push(`根：${value.root}`);
+        lines.push(`查：${value.terms.join(" / ") || "（无）"}`);
+        lines.push(
+          `扫：${value.scanned.files} 个文件 / ${value.scanned.dirs} 个目录 / ${value.scanned.ms} ms` +
+            (value.scanned.truncated ? "（到顶，截断）" : "（全扫）")
+        );
+        for (const r of value.results) {
+          if (r.count === 0) {
+            lines.push(`- 「${r.term}」：0 条（扫了 ${value.scanned.files} 个文件）`);
+            continue;
+          }
+          lines.push(`- 「${r.term}」：命中 ${r.count} 条${r.overLimit ? "（超上限，只列前几条）" : ""}`);
+          for (const h of r.hits) lines.push(`  - ${h.file}:${h.line}: ${h.text}`);
+        }
+        lines.push("报零时把上面的扫描统计一起报——「扫了什么、扫了多少」就是「智能体按什么找的」。");
+        return [{ type: "text", text: lines.join("\n") }];
+      },
+    },
+    async execute(args) {
+      const root = pickRoot(args);
+      const t0 = Date.now();
+      const rawTerms = Array.isArray(args && args.terms) ? args.terms : [];
+      const terms = rawTerms
+        .map((t) => String(t || "").trim())
+        .filter((t) => t.length > 0)
+        .slice(0, MAX_TERMS);
+      if (terms.length === 0) {
+        throw new Error("xcj_lookup: terms 为空——给它一个词或一句短话。");
+      }
+      const limit = Math.max(1, Math.min(MAX_HITS_PER_TERM, Number(args && args.limit) || DEFAULT_LIMIT));
+      const roots = resolveRoots(root, args && args.roots);
+      const { files, dirs, truncated } = listFiles(roots);
+      const { results, truncated: scanTruncated, ms } = searchFiles(files, root, terms, limit, {
+        scanMs: MAX_SCAN_MS,
+      });
+      return {
+        root,
+        terms,
+        scanned: {
+          files: files.length,
+          dirs: dirs.length,
+          ms: ms || Date.now() - t0,
+          truncated: truncated || scanTruncated,
+        },
+        results,
+      };
+    },
+  });
+}
+
+function buildHandTool() {
+  return defineTool({
+    name: "xcj_hand",
+    description:
+      "学创机·递（第三器官）：把一条判断候选格式化成「候选卡」——判据、出处、候选枝位、三问。只输出文本，不写盘、不判。交给控卡位判（用户、智能体、其他用户或模型）。",
+    parameters: {
+      sentence: { type: "string", description: "候选判据，一句；≤300 字。必填。" },
+      source: { type: "string", description: "出处，文件:行号。必填。" },
+      kind: {
+        type: "string",
+        description: "可选。卡种（规·内容形状：单一 形卡/概念卡/法卡/判据卡；复合 书卡/章卡/场卡/事件卡/人物卡/世界规则卡/规则卡/语法卡/动作卡/对话卡/地图卡/主线卡/骨架卡/主题卡/线索卡/章节卡/基本认知卡/人设卡/世界卡；用途 样卡）——格子不同；不填记（未标）。",
+      },
+      branch: { type: "string", description: "可选。候选枝位（放哪一层/哪枝）。" },
+      v1: { type: "string", description: "可选。能被判错的反例。" },
+      v2: { type: "string", description: "可选。失效条件。" },
+      v3: { type: "string", description: "可选。没参与的人用一次的结果。" },
+      notes: { type: "string", description: "可选。备注。" },
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          card: { type: "string" },
+        },
+      },
+      render(args, value) {
+        return [{ type: "text", text: value.card }];
+      },
+    },
+    async execute(args) {
+      return { card: formatHand(args || {}) };
+    },
+  });
+}
+
+function buildTakeTool() {
+  return defineTool({
+    name: "xcj_take",
+    description:
+      "学创机·收（第四器官）：控卡位判完，把判断原样收下。放/改 → 写一张卡进卡包 + 样本账记一行；弃 → 不写卡，只记取用账。机器不判，只记录谁判的、判了什么。",
+    parameters: {
+      verdict: { type: "string", enum: ["放", "改", "弃"], description: "控卡位的判决。必填。" },
+      judge: { type: "string", description: "谁判的（人/模型名）。必填。" },
+      sentence: { type: "string", description: "判据一句。必填。" },
+      kind: {
+        type: "string",
+        description: "可选。卡种（规：单一 形卡/概念卡/法卡/判据卡；复合 书卡/章卡/场卡/事件卡/人物卡/……/世界卡；用途 样卡）——写进卡头；不填记（未标）。",
+      },
+      source: { type: "string", description: "出处（源A），文件:行号。" },
+      sourceB: { type: "string", description: "可选。第二源；单源写空，账里记（单源）。" },
+      branch: { type: "string", description: "可选。枝位。" },
+      v1: { type: "string", description: "可选。能被判错。" },
+      v2: { type: "string", description: "可选。失效条件。" },
+      v3: { type: "string", description: "可选。没参与的人用一次。" },
+      reason: { type: "string", description: "可选。判的理由，尤其「改」和「弃」要写。" },
+      dir: { type: "string", description: "可选。卡写到哪个子目录，默认 15-卡包/01-跨书卡。" },
+      file: { type: "string", description: "可选。卡文件名；默认 卡-<时间戳>.md。" },
+      root: ROOT_PARAM,
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          verdict: { type: "string" },
+          written: { type: "boolean" },
+          file: { type: "string" },
+          rel: { type: "string" },
+          bytes: { type: "number" },
+          row: { type: "string" },
+          backup: { type: "string" },
+          absorb: { type: "string" },
+          absorbFile: { type: "string" },
+        },
+      },
+      render(args, value) {
+        if (!value.written) {
+          return [{ type: "text", text: `判「弃」已记入取用账（不写卡）。\n${value.row}` }];
+        }
+        return [
+          {
+            type: "text",
+            text: [
+              `判「${value.verdict}」已收：${value.rel}（${value.bytes} B）`,
+              `样本账记一行：${value.row}`,
+              `吸收台账：${value.absorbFile || "（未写）"} → ${value.absorb || ""}`,
+              `留底：${value.backup}`,
+            ].join("\n"),
+          },
+        ];
+      },
+    },
+    async execute(args) {
+      return writeTake(pickRoot(args), args || {});
+    },
+  });
+}
+
+function buildLedgerTool() {
+  return defineTool({
+    name: "xcj_ledger",
+    description:
+      "学创机·记（第五器官）：单独往三本账之一追加一行——样本账（造出来的件，tsv）、取用账（谁取了一件、用在哪，tsv）、产出账（这台机器自己的件用在哪，md 表）。只追加，不改旧行；表头对不上、字段带制表符（产出账还带竖线）就拒绝。日期和编号自动补。",
+    parameters: {
+      book: {
+        type: "string",
+        enum: ["样本账", "取用账", "产出账"],
+        description: "记哪本账。默认样本账。",
+      },
+      fields: {
+        type: "object",
+        additionalProperties: true,
+        description:
+          "列名→值。样本账列：编号（自动）/日期（自动）/源A/源B/拼出的第三句/验1能被判错/验2失效条件/验3没参与的人用一次/状态/文件。取用账列：日期（自动）/谁取/取哪件/用在哪/结果。产出账列：日期（自动）/哪一件/用在哪（具体到动作）/结果/坑。",
+      },
+      root: ROOT_PARAM,
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          book: { type: "string" },
+          file: { type: "string" },
+          rowNo: { type: "number" },
+          bytes: { type: "number" },
+          backup: { type: "string" },
+          row: { type: "string" },
+          text: { type: "string" },
+        },
+      },
+      render(args, value) {
+        return [
+          {
+            type: "text",
+            text: [
+              `已记入「${value.book}」第 ${value.rowNo} 行（${value.bytes} B）`,
+              `留底：${value.backup}`,
+              `这一行：${value.row}`,
+            ].join("\n"),
+          },
+        ];
+      },
+    },
+    async execute(args) {
+      const book = String((args && args.book) || "样本账");
+      if (!BOOKS[book]) throw new Error(`xcj_ledger: 不认识的账「${book}」——只有：${Object.keys(BOOKS).join("、")}`);
+      const fields = args && args.fields && typeof args.fields === "object" ? args.fields : {};
+      const clean = {};
+      for (const [k, v] of Object.entries(fields)) clean[k] = v === undefined || v === null ? "" : String(v);
+      return appendRow(pickRoot(args), book, clean);
+    },
+  });
+}
+
+function buildDoctorTool() {
+  return defineTool({
+    name: "xcj_doctor",
+    description:
+      "学创机·检（第六器官，只读）：查门类 00- 文件（入口/骨/卡格式）超没超 3 个、入口是不是唯一、四层各多少 md、样本账「文件」列指向的文件在不在、卡包各层成长计数、历史留底多少份。不写不删不改。",
+    parameters: { root: ROOT_PARAM },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          root: { type: "string" },
+          checks: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                id: { type: "string" },
+                title: { type: "string" },
+                level: { type: "string" },
+                value: { type: "string" },
+                detail: { type: "string" },
+              },
+            },
+          },
+          summary: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              green: { type: "number" },
+              red: { type: "number" },
+              info: { type: "number" },
+              verdict: { type: "string" },
+            },
+          },
+        },
+      },
+      render(args, value) {
+        const rows = value.checks.map(
+          (c) => `- [${c.level}] ${c.title}：${c.value}${c.detail ? " · " + c.detail : ""}`,
+        );
+        return [{ type: "text", text: `学创机体检 · ${value.summary.verdict}\n${rows.join("\n")}` }];
+      },
+    },
+    async execute(args) {
+      return doctor(pickRoot(args));
+    },
+  });
+}
+
+function buildLinkTool() {
+  return defineTool({
+    name: "xcj_link",
+    description:
+      "学创机·连（第五器官续）：把「这张卡连到哪张、为什么连、哪次走过」写进 00-边表.tsv 一行。只追加，不判这条边该不该连——连谁、为什么，由控卡位给。",
+    parameters: {
+      from: { type: "string", description: "边的这头：卡文件或卡名。" },
+      to: { type: "string", description: "边的那头：连到哪张卡/哪一节。" },
+      why: { type: "string", description: "为什么连——必填；不写理由的边，下一窗会当它不存在。" },
+      when: { type: "string", description: "可选。哪次走过（场/窗/日期）。" },
+      root: ROOT_PARAM,
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          rel: { type: "string" },
+          rowNo: { type: "number" },
+          bytes: { type: "number" },
+          backup: { type: "string" },
+          row: { type: "string" },
+        },
+      },
+      render(args, value) {
+        return [
+          {
+            type: "text",
+            text: `已连边：${value.row}\n（边表第 ${value.rowNo} 行，${value.bytes} B${value.backup ? `，留底：${value.backup}` : ""}）`,
+          },
+        ];
+      },
+    },
+    async execute(args) {
+      const out = writeLink(pickRoot(args), {
+        from: args && args.from,
+        to: args && args.to,
+        why: args && args.why,
+        when: args && args.when,
+      });
+      return { rel: out.rel, rowNo: out.rowNo, bytes: out.bytes, backup: out.backup, row: out.row };
+    },
+  });
+}
+
+function buildBorrowTool() {
+  return defineTool({
+    name: "xcj_borrow",
+    description:
+      "图书馆·借书（进料三档）：借＝只留指针（来源＋题名，不搬字）；抄＝摘句成笔记（带出处，落 30-文科/31-理科）；复印＝原文整段/整本搬进库（area/_原文/）。三档都往 00-借书账.tsv 追加一行，写前留底。只记、不判该不该借。",
+    parameters: {
+      mode: { type: "string", enum: ["借", "抄", "复印"], description: "哪一档：借/抄/复印。" },
+      source: { type: "string", description: "来源：链接或文件路径（必填）。" },
+      title: { type: "string", description: "题名（书名/页面名）。" },
+      quote: { type: "string", description: "抄：摘句（必填）；借：一句指向（可省）；复印：可省。" },
+      file: { type: "string", description: "复印：要搬进库的本地文件路径（不填就用 source）。" },
+      area: { type: "string", description: "落到哪个区（默认 30-文科；也可 31-理科 或子目录）。" },
+      who: { type: "string", description: "谁借的（可选）。" },
+      root: ROOT_PARAM,
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          mode: { type: "string" },
+          title: { type: "string" },
+          source: { type: "string" },
+          landed: { type: "string" },
+          rel: { type: "string" },
+          file: { type: "string" },
+          rowNo: { type: "number" },
+          bytes: { type: "number" },
+          backup: { type: "string" },
+          row: { type: "string" },
+        },
+      },
+      render(args, value) {
+        return [
+          {
+            type: "text",
+            text: [
+              `借书（${value.mode}）：${value.title}`,
+              `来源：${value.source}`,
+              `落在：${value.landed}${value.file ? "（新文件）" : ""}`,
+              `借书账第 ${value.rowNo} 行（${value.bytes} B）${value.backup ? "，留底：" + value.backup : ""}`,
+            ].join("\n"),
+          },
+        ];
+      },
+    },
+    async execute(args) {
+      return writeBorrow(pickRoot(args), {
+        mode: args && args.mode,
+        source: args && args.source,
+        title: args && args.title,
+        quote: args && args.quote,
+        file: args && args.file,
+        area: args && args.area,
+        who: args && args.who,
+      });
+    },
+  });
+}
+
+function buildPatrolTool() {
+  return defineTool({
+    name: "xcj_patrol",
+    description:
+      "图书馆·管理员巡查（只读）：扫近 N 天动过的 .md/.tsv，看它在不在 目录页／产出账／词表／账／边表 里；不在＝角落新件；没挂目录页的目录也列出来。只报不改。",
+    parameters: {
+      days: { type: "number", description: "近几天（默认 3，1-365）。" },
+      limit: { type: "number", description: "最多列几条（默认 200）。" },
+      root: ROOT_PARAM,
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          root: { type: "string" },
+          days: { type: "number" },
+          scanned: { type: "number" },
+          recent: { type: "number" },
+          poolFiles: { type: "number" },
+          orphanCount: { type: "number" },
+          orphans: { type: "array", items: { type: "string" } },
+          noDirPageCount: { type: "number" },
+          noDirPage: { type: "array", items: { type: "string" } },
+        },
+      },
+      render(args, value) {
+        const lines = [];
+        lines.push(`落点巡查（近 ${value.days} 天动过 ${value.recent} 个文件，登记池 ${value.poolFiles} 份，扫 ${value.scanned} 个文件）`);
+        lines.push(value.orphanCount === 0 ? "角落新件：0" : `角落新件（不在目录页/产出账/词表/账里）：${value.orphanCount}`);
+        for (const o of value.orphans) lines.push("  - " + o);
+        if (value.noDirPageCount > 0) {
+          lines.push(`没挂目录页的目录：${value.noDirPageCount}`);
+          for (const d of value.noDirPage) lines.push("  - " + d);
+        }
+        lines.push("只报不改：补落点归控卡位（管理员/研究员）。");
+        return [{ type: "text", text: lines.join("\n") }];
+      },
+    },
+    async execute(args) {
+      return patrol(pickRoot(args), {
+        days: args && args.days,
+        limit: args && args.limit,
+      });
+    },
+  });
+}
+
+function buildGrowTool() {
+  return defineTool({
+    name: "xcj_grow",
+    description:
+      "学创机·长大（只读）：递归数 15-卡包 各组卡数（按卡种前缀认卡，00- 页/README/_ 不算），按规模分档报——零散（不足 3）、单组（正常一档）、该规整（到或超过规模线，默认 10，可用 min 调）。只报不改：怎么切、切几条由控卡位判。3 不是规矩，是零散的界。体系的最小单位是卡（00-图 :16-24）。",
+    parameters: {
+      min: {
+        type: "number",
+        description: "可选。规模线，默认 10。按用途调：卡包层 10，通用卡可更少。",
+      },
+      root: ROOT_PARAM,
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          root: { type: "string" },
+          min: { type: "number" },
+          groups: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                group: { type: "string" },
+                count: { type: "number" },
+                status: { type: "string" },
+                cards: { type: "array", items: { type: "string" } },
+              },
+            },
+          },
+          summary: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              groups: { type: "number" },
+              tidy: { type: "number" },
+              single: { type: "number" },
+              loose: { type: "number" },
+            },
+          },
+          note: { type: "string" },
+        },
+      },
+      render(args, value) {
+        const lines = [
+          `学创机·长大（只读）· 根：${value.root}`,
+          `规模线 ${value.min}：零散 <3，单组 3~${value.min - 1}，该规整 ≥${value.min}。只报不改。`,
+        ];
+        const tidy = value.groups.filter((g) => g.status === "该规整");
+        const loose = value.groups.filter((g) => g.status === "零散");
+        for (const g of tidy.slice(0, 20)) {
+          const head = g.cards.slice(0, 3).join("、");
+          lines.push(`- 【该规整】${g.group}：${g.count} 张${g.count > 3 ? `（${head} 等）` : `——${head}`}`);
+        }
+        if (tidy.length > 20) lines.push(`  ……还有 ${tidy.length - 20} 组该规整`);
+        for (const g of loose.slice(0, 8)) lines.push(`- 【零散】${g.group}：${g.count} 张——先攒，别强立`);
+        if (loose.length > 8) lines.push(`  ……还有 ${loose.length - 8} 组零散`);
+        lines.push(
+          `汇总：${value.summary.groups} 组；该规整 ${value.summary.tidy}；单组 ${value.summary.single}；零散 ${value.summary.loose}。`
+        );
+        lines.push(value.note);
+        return [{ type: "text", text: lines.join("\n") }];
+      },
+    },
+    async execute(args) {
+      return growReport(pickRoot(args), { min: args && args.min });
+    },
+  });
+}
+
+function buildGateTool() {
+  return defineTool({
+    name: "xcj_gate",
+    description:
+      "学创机·七问闸（动手前必过）：把 ①先想 ②归页 ③定性 ④对表 ⑤判据 ⑥落点 ⑦复述 逐项答一遍（可加 ⑧记账），机器只查每项有没有答，答得对不对归控卡位。三档：full=七问全答；small=小事只过①②⑥；urgent=紧急只过①⑥。输出一行「闸：①…⑦…」。",
+    parameters: {
+      answers: {
+        type: "object",
+        additionalProperties: true,
+        description:
+          "列名→回答。键：先想/归页/定性/对表/判据/落点/复述（+可选 记账）。每项一句真话，不许写「已过」。",
+      },
+      mode: {
+        type: "string",
+        enum: ["full", "small", "urgent"],
+        description: "可选。全答=full（默认）；小事=small（只要①②⑥）；紧急=urgent（只要①⑥）。",
+      },
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          ok: { type: "boolean" },
+          mode: { type: "string" },
+          missing: { type: "array", items: { type: "string" } },
+          line: { type: "string" },
+        },
+      },
+      render(args, value) {
+        const lines = [];
+        lines.push(`学创机·七问闸（${value.mode}）：${value.ok ? "过" : "没过"}`);
+        lines.push(value.line);
+        if (!value.ok) lines.push(`缺：${value.missing.join("、")}——答不出就停手，不许边想边做。`);
+        return [{ type: "text", text: lines.join("\n") }];
+      },
+    },
+    async execute(args) {
+      const ans = args && args.answers && typeof args.answers === "object" ? args.answers : {};
+      return gateCheck(ans, { mode: args && args.mode ? String(args.mode) : "full" });
+    },
+  });
+}
+
+function buildRunTool() {
+  return defineTool({
+    name: "xcj_run",
+    description:
+      "学创机·流水线引擎（自动循环，第八个器官）：推进到下一阶段，并报「这步机器做什么、这步要控卡位判什么、下一步调哪个工具」。八步：立网→抓取→校验→融入→入库→长大→创造→维护→回立网。不传 stage 自动往前走一步；判断永远留给控卡位，它不填。",
+    parameters: {
+      stage: {
+        type: "string",
+        description: "可选。从哪一步进：立网/抓取/校验/融入/入库/长大/创造/维护。不传=接着状态文件最后一行推进。",
+      },
+      note: { type: "string", description: "可选。本步备注（控卡位怎么判的），写进状态文件。" },
+      who: { type: "string", description: "可选。这一步谁在推（用户/智能体/其他用户）。" },
+      card: {
+        type: "object",
+        additionalProperties: true,
+        description:
+          "可选。正在过闸的卡/件。机器用它跑自动筛：校验要 source（文件:行号）/branch/canJudge；融入要 branch；入库要 judged=true（控卡位判过）；创造要 fourLayer（四层各答「空在哪」：库/别人/人类/世界）＋falsifiable=true/failureCondition/usedByOutsider=true。缺了就 blocked，不进下一步。",
+      },
+      root: ROOT_PARAM,
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          id: { type: "string" },
+          index: { type: "number" },
+          total: { type: "number" },
+          machine: { type: "string" },
+          judge: { type: "string" },
+          next: { type: "string" },
+          gate: {
+            type: "object",
+            additionalProperties: false,
+            properties: { ok: { type: "boolean" }, why: { type: "string" } },
+          },
+          blocked: { type: "boolean" },
+          lastStage: { type: "string" },
+          stateFile: { type: "string" },
+          line: { type: "string" },
+        },
+      },
+      render(args, value) {
+        return [
+          {
+            type: "text",
+            text: [
+              `学创机流水线 · 第 ${value.index}/${value.total} 步 · ${value.id}`,
+              `机器做：${value.machine}`,
+              `要控卡位判：${value.judge}`,
+              `自动闸：${value.gate.ok ? "过" : "不过（blocked）"} · ${value.gate.why}`,
+              ...(value.blocked
+                ? [`下一步：${value.next}（先别调——补上面缺的，再推进）`]
+                : [`下一步：${value.next}`]),
+              `状态：${value.line}（上一行：${value.lastStage}）`,
+            ].join("\n"),
+          },
+        ];
+      },
+    },
+    async execute(args) {
+      return runStep(pickRoot(args), {
+        stage: args && args.stage ? String(args.stage) : undefined,
+        note: args && args.note ? String(args.note) : "",
+        who: args && args.who ? String(args.who) : "",
+        card: args && args.card && typeof args.card === "object" ? args.card : {},
+      });
+    },
+  });
+}
+
+function buildMoveTool() {
+  return defineTool({
+    name: "xcj_move",
+    description:
+      "学创机·成法（创造后半段，五步的后四步：剥→验→移→连）：机器只查每格填没填——剥完还立不立得住、换一个域通不通、四步搬齐没、六面齐没——判得对不对归控卡位。输出「成法：剥✓ 验✓ 移✓ 连✓ → 法／候选／点子」。",
+    parameters: {
+      sentence: { type: "string", description: "判据句（第一步「造」出来的件）。" },
+      peel: { type: "string", description: "剥：去掉书名、人名、编号，剩下还能执行的一句。" },
+      otherDomain: { type: "string", description: "验·换域：换一个域原样用的一句。" },
+      cantUse: { type: "string", description: "验·不能用：至少说得出哪一处「这里不能用」。" },
+      move: {
+        type: "object",
+        additionalProperties: true,
+        description: "移·搬四步：新家写全／旧家留针／单向改／补入口（四个 key 都要填）。",
+      },
+      faces: {
+        type: "object",
+        additionalProperties: true,
+        description: "连·六面：上属／下属／左邻／右邻／前身／后身（六个 key 都要填）。",
+      },
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          ok: { type: "boolean" },
+          stage: { type: "string" },
+          missing: { type: "array", items: { type: "string" } },
+          line: { type: "string" },
+        },
+      },
+      render(args, value) {
+        const lines = [`学创机·成法：${value.ok ? "走完五步（法）" : "还差"}`];
+        lines.push(value.line);
+        if (!value.ok) lines.push(`缺：${value.missing.join("、")}。缺的是格，不是判——判归控卡位。`);
+        return [{ type: "text", text: lines.join("\n") }];
+      },
+    },
+    async execute(args) {
+      return moveCheck(args || {});
+    },
+  });
+}
+
+function buildLevelTool() {
+  return defineTool({
+    name: "xcj_level",
+    description:
+      "学创机·五级登记（形→件→卡→节→枝）：按填好的格子报「现在在第几级、升下一级还缺什么」。只查格填没填、数够没够，不判内容。卡有种类（规·内容形状：单一 形卡/概念卡/法卡/判据卡；复合 书卡/章卡/场卡/事件卡/人物卡/世界规则卡/规则卡/语法卡/动作卡/对话卡/地图卡/主线卡/骨架卡/主题卡/线索卡/章节卡/基本认知卡/人设卡/世界卡；用途 样卡），格子不同；用 kind+grid 传（不传按形卡旧法 shape+gridCount）。卡级要八格齐（一句/出处/格3/枝位/六面/边/验三条/谁量）＋升格线（格3 首格有字＋填够 3 格＋②具名答案）；节要同类卡满 3、枝要满 3 节。",
+    parameters: {
+      kind: {
+        type: "string",
+        description: "可选。卡种（见 00-卡种表.md；默认 形卡）：形卡/概念卡/法卡/判据卡（单一）；场卡/事件卡/人物卡/世界规则卡/规则卡/语法卡/动作卡/对话卡/地图卡/主线卡/骨架卡/主题卡/线索卡/章节卡/基本认知卡/人设卡/世界卡（复合）；样卡（用途，不升格）。",
+      },
+      grid: {
+        type: "object",
+        additionalProperties: true,
+        description:
+          "可选。按该卡种格表填的格子（列名→有字的内容）。形卡键：形/同形/异形/根形/塌点；概念卡：形/沿革/反例/谁信它/失效；法卡：什么时候用/看到什么算成/哪里不能用；判据卡：一句判据/剥/换/验；场卡：谁在场/他要什么/哪一下变了/代价/信息/认知位移/拆出的规矩/连到谁；其余卡种键见 00-卡种表.md；样卡不升格。首格有字＋填≥3 格才算格3 过。",
+      },
+      sentence: { type: "string", description: "格1：一句（最小单位，能替谁答什么）。" },
+      source: { type: "string", description: "格2：出处 文—行—号。" },
+      shape: { type: "string", description: "格3 五格里的「形」：剥名后还立着一句。" },
+      gridCount: { type: "number", description: "格3：五格（形/同形/异形/根形/塌点）填了几格；1–2 格是件，≥3 格成卡。" },
+      namedAnswer: { type: "string", description: "升格线：②具名答案（不许写「等」「待定」「以后」）。" },
+      branch: { type: "string", description: "格4：枝位。" },
+      faces: { type: "object", additionalProperties: true, description: "格5：六面（上属/下属/左邻/右邻/前身/后身）。" },
+      edge: { type: "string", description: "格6：边（跟哪张旧卡连、为什么、哪次走过）。" },
+      verify: { type: "string", description: "格7：验三条。" },
+      who: { type: "string", description: "格8：谁量（谁在什么场景按过它）。" },
+      n: { type: "number", description: "形级：n＝同形＋异形条数，n≥2 才进形索引。" },
+      cards: { type: "number", description: "节级：同类卡数（满 3 合节）。" },
+      sections: { type: "number", description: "枝级：节数（满 3 开枝）。" },
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          ok: { type: "boolean" },
+          level: { type: "string" },
+          missing: { type: "array", items: { type: "string" } },
+          line: { type: "string" },
+        },
+      },
+      render(args, value) {
+        const lines = [`学创机·五级登记：${value.level}（${value.ok ? "过入库门槛" : "还没到卡"}）`];
+        lines.push(value.line);
+        if (value.missing.length) lines.push(`升下一级还缺：${value.missing.join("、")}`);
+        return [{ type: "text", text: lines.join("\n") }];
+      },
+    },
+    async execute(args) {
+      return levelCheck(args || {});
+    },
+  });
+}
+
+function buildUpTool() {
+  return defineTool({
+    name: "xcj_up",
+    description:
+      "学创机·往上走令＋标签三档：每件产出落盘前必须答「它能不能上移一层？」——能，写「可上移至 X」并填三关（剥名立得住／换域通／反例守得住）；不能，写「留原处，因 Y」。标签只认三档（域内已用／桌面跨域／实地跨域）或「格式」，不许写「通用」。机器只查这一问答没答、格填没填，立不立得住归控卡位。",
+    parameters: {
+      answer: { type: "string", enum: ["可上移", "留原处"], description: "落盘前那一问的回答。必填。" },
+      target: { type: "string", description: "可上移时：「可上移至 X」（哪一层／哪个域）。" },
+      reason: { type: "string", description: "留原处时：「因 Y」。" },
+      label: {
+        type: "string",
+        enum: ["域内已用", "桌面跨域", "实地跨域", "格式"],
+        description: "标签三档；格式类（表/编号/清单/命名法）写「格式」，不给三档盖章。不许写「通用」。",
+      },
+      peel: { type: "string", description: "可上移时：剥名立得住的一句（去掉书名人名编号还立着）。" },
+      cross: { type: "string", description: "可上移时：换域通的一句。" },
+      counter: { type: "string", description: "可上移时：至少一处「这里不能用」。" },
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          ok: { type: "boolean" },
+          answer: { type: "string" },
+          label: { type: "string" },
+          missing: { type: "array", items: { type: "string" } },
+          line: { type: "string" },
+        },
+      },
+      render(args, value) {
+        const lines = [value.line];
+        if (value.missing.length) lines.push(`还缺：${value.missing.join("、")}`);
+        return [{ type: "text", text: lines.join("\n") }];
+      },
+    },
+    async execute(args) {
+      return upCheck(args || {});
+    },
+  });
+}
+
+function buildTwoTool() {
+  return defineTool({
+    name: "xcj_two",
+    description:
+      "学创机·判两问（判一张产出）：①判据——看到什么算这一下成立（一句能判真假；界内验在人身上，界外验在事上）②落笔——不写 X，写 Y（具体到其他用户能照做）。答不全不许说「完成」；答不出判据的末尾标「未验证」，不许拿它卡其他用户。机器只查答没答全，答得对不对归控卡位。",
+    parameters: {
+      criterion: { type: "string", description: "问1 判据：看到什么算这一下成立（一句能判真假）。必填。" },
+      where: { type: "string", enum: ["界内·人", "界外·事"], description: "可选。验在哪：界内·人（读者停没停、人物变没变）或界外·事（数对不对、流程走完没有）。" },
+      negative: { type: "string", description: "问2 落笔·不写 X（要避开的那句）。" },
+      positive: { type: "string", description: "问2 落笔·写 Y（具体到其他用户能照做）。" },
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          ok: { type: "boolean" },
+          missing: { type: "array", items: { type: "string" } },
+          line: { type: "string" },
+        },
+      },
+      render(args, value) {
+        const lines = [value.line];
+        if (value.missing.length) lines.push(`还缺：${value.missing.join("、")}`);
+        return [{ type: "text", text: lines.join("\n") }];
+      },
+    },
+    async execute(args) {
+      return twoCheck(args || {});
+    },
+  });
+}
+
+function buildCheck4Tool() {
+  return defineTool({
+    name: "xcj_check4",
+    description:
+      "学创机·查内外（只分本地/网络，不判空不空）：本地=库内扫描（和 xcj_lookup 同款）；网络默认多源并发搜公开页（Bing RSS／360 搜索／Hacker News／Stack Exchange／Crossref／GitHub，全部无 key；可用 XCJ_SEARCH_SOURCES 只留某些源，XCJ_SEARCH_URL 换 Bing RSS 地址），每源独立超时、独立失败，全部失败才报网络失败。返回两边的候选、每源成败与去重后的命中（带 source）。四层各答「空在哪」仍归控卡位，填进 xcj_run 创造闸的 card.fourLayer。",
+    parameters: {
+      q: { type: "string", description: "要查的一个词或一句短话。" },
+      count: { type: "number", description: "网络最多返回几条，默认 4，最多 5。" },
+      root: ROOT_PARAM,
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          q: { type: "string" },
+          本地: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              scanned: {
+                type: "object",
+                additionalProperties: false,
+                properties: {
+                  files: { type: "number" },
+                  dirs: { type: "number" },
+                  ms: { type: "number" },
+                },
+              },
+              hits: {
+                type: "array",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  properties: {
+                    file: { type: "string" },
+                    line: { type: "number" },
+                    text: { type: "string" },
+                  },
+                },
+              },
+              count: { type: "number" },
+            },
+          },
+          网络: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              q: { type: "string" },
+              url: { type: "string" },
+              error: { type: "string" },
+              okCount: { type: "number" },
+              total: { type: "number" },
+              sources: {
+                type: "array",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  properties: {
+                    name: { type: "string" },
+                    label: { type: "string" },
+                    url: { type: "string" },
+                    ok: { type: "boolean" },
+                    count: { type: "number" },
+                    bytes: { type: "number" },
+                    error: { type: "string" },
+                  },
+                },
+              },
+              hits: {
+                type: "array",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  properties: {
+                    title: { type: "string" },
+                    link: { type: "string" },
+                    desc: { type: "string" },
+                    source: { type: "string" },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      render(args, value) {
+        const lines = [];
+        lines.push("学创机·xcj_check4（只分本地/网络，不判空）");
+        lines.push(`查：${value.q}`);
+        lines.push(`本地：扫 ${value.本地.scanned.files} 文件 / ${value.本地.scanned.dirs} 目录 / ${value.本地.scanned.ms} ms · 命中 ${value.本地.count} 条`);
+        for (const h of value.本地.hits.slice(0, 5)) lines.push(`  - ${h.file}:${h.line}: ${h.text}`);
+        const net = value.网络 || {};
+        const srcList = Array.isArray(net.sources) ? net.sources : [];
+        if (srcList.length) {
+          const okN = net.okCount != null ? net.okCount : srcList.filter((s) => s.ok).length;
+          const totalN = net.total != null ? net.total : srcList.length;
+          lines.push(`网络：${okN}/${totalN} 源成功 · 去重后命中 ${net.hits.length} 条`);
+          lines.push(
+            `  源：${srcList
+              .map((s) => `${s.label || s.name}${s.ok ? " " + (s.count || 0) : " 失败" + (s.error ? "（" + s.error + "）" : "")}`)
+              .join(" · ")}`
+          );
+          if (net.error) lines.push(`  全部源失败：${net.error}`);
+          for (const h of net.hits.slice(0, 6)) {
+            lines.push(`  - ${h.source ? "[" + h.source + "] " : ""}${h.title}｜${h.link}`);
+          }
+        } else {
+          lines.push(net.error ? `网络：搜失败（${net.error}）` : `网络：${(net.hits || []).length} 条`);
+          for (const h of (net.hits || []).slice(0, 4)) lines.push(`  - ${h.title}｜${h.link}`);
+        }
+        lines.push("四层（库/别人/人类/世界）各「空在哪」由控卡位按本地与网络候选填进 xcj_run 创造闸的 card.fourLayer。");
+        return [{ type: "text", text: lines.join("\n") }];
+      },
+    },
+    async execute(args) {
+      return check4(pickRoot(args), String((args && args.q) || ""), {
+        count: args && args.count,
+      });
+    },
+  });
+}
+
+function buildOrphanTool() {
+  return defineTool({
+    name: "xcj_orphan",
+    description:
+      "学创机·孤卡清点（维护，只读）：扫 15-卡包 里的卡（按卡种前缀认：场/人物/事件/世界规则/规则/语法/动作/对话/概念/判据卡/主线/骨架/主题/线索/地图/章节/章/基本认知/人设卡/世界；跳过 00-/README/_/过程稿/分析笔记），看它在 00-边表.tsv 里有没有边（源/目标提到文件名或路径）；没边的列出来，带回边表行数与总数。不写不删。",
+    parameters: {
+      root: ROOT_PARAM,
+      limit: { type: "number", description: "最多列几条孤卡，默认 30。" },
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          edgeFile: { type: "string" },
+          edgeRows: { type: "number" },
+          totalCards: { type: "number" },
+          orphanCount: { type: "number" },
+          orphans: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              properties: { file: { type: "string" } },
+            },
+          },
+        },
+      },
+      render(args, value) {
+        const lines = [];
+        lines.push("学创机·xcj_orphan（孤卡清点，只读）");
+        lines.push(`卡 ${value.totalCards} 张 · 边表 ${value.edgeRows} 行 · 孤卡 ${value.orphanCount} 张`);
+        for (const o of value.orphans) lines.push(`  - ${o.file}`);
+        if (value.orphanCount > value.orphans.length) lines.push(`  （只列前 ${value.orphans.length} 张）`);
+        return [{ type: "text", text: lines.join("\n") }];
+      },
+    },
+    async execute(args) {
+      return findOrphans(pickRoot(args), { limit: Math.max(1, Math.min(100, Number(args && args.limit) || 30)) });
+    },
+  });
+}
+
+function buildDecayTool() {
+  return defineTool({
+    name: "xcj_decay",
+    description:
+      "学创机·过期降档（维护）：不传 file=只读扫描 15-卡包 卡片的过期信号（未核年份/被推翻/过期/时效年份早于今年/失效条件写到往年）列候选；传 file+to+reason+judge=控卡位判了「降档」后机器写：写前留底、卡尾追加「降档」一行、记 00-降档账.tsv。降不降、降到哪档归控卡位。",
+    parameters: {
+      root: ROOT_PARAM,
+      limit: { type: "number", description: "扫描最多列几条候选，默认 30。" },
+      file: { type: "string", description: "可选。要降档的卡（15-卡包 里的 卡-*.md 文件名或相对路径）；不传=只扫描。" },
+      from: { type: "string", description: "原档（可选，如「域内已用」）。" },
+      to: { type: "string", description: "降到哪一档（file 给了就必填，如「域内已用」「打折 5 成」）。" },
+      reason: { type: "string", description: "降档理由（file 给了就必填）。" },
+      grains: { type: "string", description: "留哪几粒（可选）。" },
+      judge: { type: "string", description: "谁判的（file 给了就必填）。" },
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          mode: { type: "string" },
+          totalCards: { type: "number" },
+          today: { type: "string" },
+          candidateCount: { type: "number" },
+          candidates: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                file: { type: "string" },
+                line: { type: "number" },
+                signal: { type: "string" },
+                text: { type: "string" },
+              },
+            },
+          },
+          file: { type: "string" },
+          bytes: { type: "number" },
+          backup: { type: "string" },
+          line: { type: "string" },
+          ledgerFile: { type: "string" },
+          ledgerBackup: { type: "string" },
+        },
+      },
+      render(args, value) {
+        if (value.mode === "apply") {
+          return [
+            {
+              type: "text",
+              text: [
+                "学创机·xcj_decay（过期降档，已写）",
+                `卡：${value.file}（${value.bytes} B）`,
+                `留底：${value.backup}`,
+                `记：${value.ledgerFile}`,
+                `这一行：${value.line}`,
+              ].join("\n"),
+            },
+          ];
+        }
+        const lines = [];
+        lines.push("学创机·xcj_decay（过期降档候选，只读）");
+        lines.push(`卡 ${value.totalCards} 张 · 今天 ${value.today} · 候选 ${value.candidateCount} 条`);
+        for (const c of value.candidates) lines.push(`  - ${c.file}:${c.line} [${c.signal}] ${c.text}`);
+        lines.push("降不降、降到哪档归控卡位；判了就带 file/to/reason/judge 再调一次。");
+        return [{ type: "text", text: lines.join("\n") }];
+      },
+    },
+    async execute(args) {
+      const root = pickRoot(args);
+      if (args && args.file) {
+        const r = writeDecay(root, {
+          file: args.file,
+          from: args.from ? String(args.from) : "",
+          to: args.to ? String(args.to) : "",
+          reason: args.reason ? String(args.reason) : "",
+          grains: args.grains ? String(args.grains) : "",
+          judge: args.judge ? String(args.judge) : "",
+        });
+        return { mode: "apply", ...r };
+      }
+      const r = findDecay(root, { limit: Math.max(1, Math.min(100, Number(args && args.limit) || 30)) });
+      return { mode: "scan", ...r };
+    },
+  });
+}
+
+const PROMPT = [
+  "## 学创机·整机（dsh-xcj 插件）",
+  "",
+  "这台机器把学创机装成十九个工具（骨/查/递/收/记/检/连/长大/循环/借书/巡查/闸/成法/登记/往上走/判两问/查内外/孤卡/降档）。机器只做事实动作，判断归控卡位——控卡位是用户、智能体、其他用户或模型；换了人，机器照跑。",
+  "",
+  "- 骨 `xcj_init`：给一个空目录立最小树（入口含定义与十九工具表/动作层六页正文/骨-类目表/边表/卡格式/流水线状态/卡种表/图书馆总纲/管理员/研究员/分区表/借书账/卡包/文科/理科/三本空账（样本/取用/产出））。其他用户立自己的库先跑它。",
+  "- 查 `xcj_lookup`：报「有没有、第几件、哪一行」，带扫描统计；报零必须带统计。",
+  "- 递 `xcj_hand`：把一条判断候选做成「候选卡」（判据/卡种/出处/枝位/三问），不写盘，交给控卡位判。卡有种类（规：单一 形卡/概念卡/法卡/判据卡；复合 书卡/章卡/场卡/事件卡/人物卡/……/世界卡；用途 样卡），用 kind 标，不填记（未标）。",
+  "- 收 `xcj_take`：控卡位判完（放/改/弃），机器把判断原样收下——放或改写卡+样本账；弃记取用账。卡头带卡种（kind）。",
+  "- 记 `xcj_ledger`：单独记账（样本账／取用账／产出账三本），只追加，写前留底，表头不符就拒。产出账是 md 表，收窗用它记产出，不靠人抄交接条。",
+  "- 检 `xcj_doctor`：门类 00- 数（入口/骨/卡格式）／入口唯一／各层 md 数／样本账文件在不在／卡包成长计数。",
+  "- 连边 `xcj_link`：把「源｜目标｜为什么连｜哪次走过」写进 00-边表.tsv 一行。只追加，不判这条边该不该连——连谁、为什么，由控卡位给。",
+  "- 借书 `xcj_borrow`：外来料进馆三档——借＝只留指针（来源＋题名，不搬字）；抄＝摘句成笔记（带出处，落 30-文科/31-理科）；复印＝原文搬进库（area/_原文/）。三档都记 00-借书账.tsv，写前留底。",
+  "- 巡查 `xcj_patrol`：管理员只读巡查——近 N 天动过却不在 目录页/产出账/词表/账/边表 里的角落新件，以及没挂目录页的目录；只报不改。",
+  "- 长大 `xcj_grow`：递归数 15-卡包 各组，按卡种前缀认卡（00-/README/_ 不算），按规模分档（零散/单组/该规整，规模线默认 10，可传 min）；只报不改，怎么切由控卡位判。3 不是规矩。",
+  "- 循环 `xcj_run`：推进流水线八步，每步报「机器做什么／控卡位判什么／下一步调哪个工具」；维护之后自动回立网，成环。创造这一步的自动闸要 `fourLayer`（四层各答「空在哪」：库/别人/人类/世界）＋三条验收齐才放行（v3＝没参与的人用过 或 自己实验验证，二选一）。",
+  "- 闸 `xcj_gate`：动手前七问（①先想 ②归页 ③定性 ④对表 ⑤判据 ⑥落点 ⑦复述，可加 ⑧记账）逐项答、机器查每项有没有答，输出一行「闸：」。小事用 `mode=small`（只要①②⑥），紧急用 `mode=urgent`（只要①⑥）。",
+  "- 成法 `xcj_move`：创造后半段（剥→验→移→连）。剥要一句剥完的；验要「换域用」＋「至少一处不能用」；移要搬四步（新家写全/旧家留针/单向改/补入口）；连要六面（上属/下属/左邻/右邻/前身/后身）。机器只查格填没填，走完五步才算「法」。",
+  "- 登记 `xcj_level`：五级登记（形→件→卡→节→枝）。报「现在在第几级、升下一级还缺什么」——形要形句＋n≥2；件要一句＋出处；卡要八格齐＋升格线（格3 按 kind 的格表填够 3 格且首格有字＋②具名答案；形卡旧法 shape+gridCount）；节要同类卡满 3；枝要满 3 节。机器只查格和数，不判内容。",
+  "- 往上走 `xcj_up`：每件产出落盘前问「能不能上移一层」——能，写「可上移至 X」＋三关（剥/换/反例）；不能，写「留原处，因 Y」。标签只认三档（域内已用／桌面跨域／实地跨域）或「格式」，不许写「通用」。",
+  "- 判两问 `xcj_two`：判一张产出前答两问——①判据：看到什么算这一下成立（界内验在人身上／界外验在事上）②落笔：不写 X，写 Y（具体到其他用户能照做）。答不全不许说「完成」；连判据都答不出的末尾标「未验证」，不许拿它卡其他用户。",
+  "- 查内外 `xcj_check4`：只分本地/网络两层——本地库内扫（同 xcj_lookup）；网络 0.7.0 起默认多源并发搜公开页（Bing RSS／360 搜索／Hacker News／Stack Exchange／Crossref／GitHub，全部无 key；可用 XCJ_SEARCH_SOURCES 只留某些源，XCJ_SEARCH_URL 换 Bing RSS 地址），每源独立超时、独立失败，全部失败才报网络失败，命中带 source。只报候选和统计，不判「空不空」；四层（库/别人/人类/世界）答案由控卡位按本地与网络结果填进 `xcj_run` 创造闸的 `card.fourLayer`。",
+  "- 孤卡 `xcj_orphan`：扫 15-卡包 的卡（按卡种前缀认：场/人物/事件/世界规则/规则/语法/动作/对话/概念/判据卡/主线/骨架/主题/线索/地图/章节/章/基本认知/人设卡/世界，跳过 00-/README/_/过程稿/分析笔记），在 00-边表.tsv 里没边的（源/目标都没提到它）列出来；只读。",
+  "- 降档 `xcj_decay`：不传 file=只读扫过期候选（未核年份/被推翻/过期/年份早于今年/失效条件写到往年）；传 file+to+reason+judge=控卡位判了「降档」后机器写：留底、卡尾追加「降档」一行、记 00-降档账.tsv。降不降归控卡位。",
+  "",
+  "图书馆：本馆＝记忆体系＝学创机。管理员管归类维护（xcj_doctor/xcj_orphan/xcj_decay/xcj_link/xcj_grow/xcj_patrol）；研究员管学习创造（xcj_lookup/xcj_hand/xcj_take/xcj_run/xcj_move/xcj_borrow）。",
+  "互动四步：①先问本馆——xcj_lookup / xcj_check4（本地）②本馆没有 → 联网学——xcj_check4（网络）/ web_search → 拿到料用 xcj_borrow（借/抄/复印）落 30-文科或 31-理科 ③xcj_hand → xcj_take 入库 ④本馆、网上都没有 → 创造（xcj_run 创造闸＋两源撞＋三验收）。「深度思考」＝模型自己想、不调工具；「联网」＝xcj_check4 网络 / web_search。",
+  "{{USAGE_RULES}}",
+  "",
+  "判据：机器不判「好不好、要不要」。递上来的卡一律问控卡位；「放/改/弃」是唯一入口，机器不自己填。",
+  "根目录：每个工具都收可选 root；不填时取 XCJ_ROOT 环境变量，再没有就用当前工作目录。其他用户的库用 root 参数或 XCJ_ROOT 环境变量。",
+].join("\n");
+
+const LOAD_LOG = process.env.XCJ_LOG || path.join(os.tmpdir(), "dsh-xcj-load.log");
+
+function logLoad(msg) {
+  try {
+    fs.mkdirSync(path.dirname(LOAD_LOG), { recursive: true });
+    fs.appendFileSync(LOAD_LOG, `[${new Date().toISOString()}] ${msg}\n`, "utf8");
+  } catch {
+    /* 日志失败不影响主流程 */
+  }
+}
+
+function jsonResponse(res, status, body) {
+  try {
+    res.writeHead(status, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    res.end(JSON.stringify(body));
+  } catch {
+    /* 连接已断 */
+  }
+}
+
+function readJsonBody(req, limit = 16384) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let done = false;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      if (done) return;
+      size += chunk.length;
+      if (size > limit) {
+        done = true;
+        reject(new Error("请求体太大"));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (done) return;
+      done = true;
+      const text = Buffer.concat(chunks).toString("utf8").trim();
+      if (!text) return resolve({});
+      try {
+        resolve(JSON.parse(text));
+      } catch {
+        reject(new Error("请求体不是合法 JSON"));
+      }
+    });
+    req.on("error", (err) => {
+      if (done) return;
+      done = true;
+      reject(err);
+    });
+  });
+}
+
+export function apply(ctx, config) {
+  readConfiguredRoot = () => readLibraryRoot(config);
+  // 工具注册：直接使用注入的 ctx.tools。
+  // 依据：dsh-soul-md/index.js:711 与 dsh-guizang-design/lib/index.js:124 都是直接
+  // ctx.tools.register(...) 并在宿主里工作；唯一 inject 包 tools 的 free-search 外面还套了 localizedEffect。
+  // inject 回调若抛错会被吞——七个注册一个挂，整段全没，这就是 0/7 的最可能根因。
+  const builds = [
+    buildInitTool,
+    buildTool,
+    buildHandTool,
+    buildTakeTool,
+    buildLedgerTool,
+    buildDoctorTool,
+    buildLinkTool,
+    buildBorrowTool,
+    buildPatrolTool,
+    buildGrowTool,
+    buildGateTool,
+    buildMoveTool,
+    buildLevelTool,
+    buildUpTool,
+    buildTwoTool,
+    buildCheck4Tool,
+    buildOrphanTool,
+    buildDecayTool,
+    buildRunTool,
+  ];
+  const disposers = [];
+  for (const build of builds) {
+    try {
+      const dispose = ctx.tools.register(build());
+      if (typeof dispose === "function") disposers.push(dispose);
+      logLoad(`ok ${build.name}`);
+    } catch (err) {
+      logLoad(`FAIL ${build.name}: ${err && err.stack ? err.stack : String(err)}`);
+    }
+  }
+  ctx.on("dispose", () => {
+    for (const dispose of disposers) {
+      try {
+        dispose();
+      } catch {
+        /* 已卸载 */
+      }
+    }
+  });
+
+  // 0.7.0 · 每轮硬闸（a）：开关打开时在工具调用层真的拦。
+  // 硬闸只拦工具调用；模型直接收尾不再调工具时不会触发拦截。
+  const guardStates = new Map();
+  if (ctx.tools && typeof ctx.tools.guard === "function") {
+    try {
+      const disposeGuard = ctx.tools.guard((exec) => {
+        const agentId = exec && exec.agent && exec.agent.id ? String(exec.agent.id) : "";
+        if (!agentId) return undefined;
+        const settings = readXcjConfig(config);
+        if (!settings.netEachTurn && !settings.linkEachTurn) return undefined;
+        const cur = guardStates.get(agentId) || createGuardState();
+        const d = evaluateGuard(cur, exec && exec.name, settings);
+        if (!d.allow) {
+          logLoad(`guard deny ${d.code} ${exec.name} agent=${agentId}`);
+          return {
+            reason: d.reason,
+            info: { name: "dsh-xcj", code: d.code, reason: d.reason },
+          };
+        }
+        if (d.state.netDone !== cur.netDone || d.state.pendingLink !== cur.pendingLink) {
+          guardStates.set(agentId, d.state);
+        }
+        return undefined;
+      });
+      if (typeof disposeGuard === "function") {
+        disposers.push(() => {
+          guardStates.clear();
+          disposeGuard();
+        });
+      }
+      logLoad("ok guard");
+    } catch (err) {
+      logLoad(`FAIL guard: ${err && err.stack ? err.stack : String(err)}`);
+    }
+  } else {
+    logLoad("FAIL guard: ctx.tools.guard 不可用");
+  }
+  ctx.on("agent/inbox/claimed", (payload) => {
+    const agentId = payload && payload.agent && payload.agent.id ? String(payload.agent.id) : "";
+    if (agentId) guardStates.delete(agentId);
+  });
+  ctx.on("agent/disposed", (payload) => {
+    const agentId = payload && payload.agent && payload.agent.id ? String(payload.agent.id) : "";
+    if (agentId) guardStates.delete(agentId);
+  });
+
+  let refreshPrompt = null;
+  ctx.inject(["systemPrompt"], (sctx) => {
+    let disposeSection = null;
+    refreshPrompt = () => {
+      if (typeof disposeSection === "function") {
+        try {
+          disposeSection();
+        } catch {
+          /* 已卸载 */
+        }
+        disposeSection = null;
+      }
+      disposeSection = sctx.systemPrompt.section({
+        name: "dsh-xcj:entry",
+        order: 600,
+        text: composePrompt(PROMPT, readXcjConfig(config)),
+      });
+    };
+    refreshPrompt();
+    return () => {
+      refreshPrompt = null;
+      if (typeof disposeSection === "function") {
+        try {
+          disposeSection();
+        } catch {
+          /* 已卸载 */
+        }
+        disposeSection = null;
+      }
+    };
+  });
+
+  // 插件详情页两个开关的同源路由（GET describe / POST mutate）。
+  const server = (typeof ctx.get === "function" ? ctx.get("webServer") : undefined) || ctx.webServer;
+  if (server && typeof server.register === "function") {
+    const registerRoute = (routePath, handler) => {
+      const route = { kind: "exact", path: routePath, handler };
+      if (typeof ctx.effect === "function") ctx.effect(() => server.register(route), "dsh-xcj.route:" + routePath);
+      else server.register(route);
+    };
+    registerRoute("/dsh-xcj/settings/describe", async (_req, res) => {
+      jsonResponse(res, 200, { ok: true, value: { ...readXcjConfig(config), identity: IDENTITY } });
+    });
+    registerRoute("/dsh-xcj/identity", async (_req, res) => {
+      jsonResponse(res, 200, { ok: true, value: IDENTITY });
+    });
+    registerRoute("/dsh-xcj/settings/mutate", async (req, res) => {
+      if (String(req.method || "GET").toUpperCase() !== "POST") {
+        jsonResponse(res, 405, { ok: false, error: "只接受 POST" });
+        return;
+      }
+      let body;
+      try {
+        body = await readJsonBody(req);
+      } catch (err) {
+        jsonResponse(res, 400, { ok: false, error: err && err.message ? err.message : String(err) });
+        return;
+      }
+      const checked = validateSettingPatch(body);
+      if (!checked.ok) {
+        jsonResponse(res, 400, { ok: false, error: checked.error });
+        return;
+      }
+      const editor = typeof ctx.get === "function" ? ctx.get("configEditor") : undefined;
+      const entry = ctx.fiber ? ctx.fiber.entry : undefined;
+      if (!editor || typeof editor.edit !== "function" || !entry) {
+        jsonResponse(res, 503, { ok: false, error: "配置编辑器不可用" });
+        return;
+      }
+      try {
+        await editor.edit(entry, (current) => ({
+          ...(current && typeof current === "object" ? current : {}),
+          ...checked.patch,
+        }));
+      } catch (err) {
+        jsonResponse(res, 500, { ok: false, error: err && err.message ? err.message : String(err) });
+        return;
+      }
+      if (typeof refreshPrompt === "function") {
+        try {
+          refreshPrompt();
+        } catch (err) {
+          logLoad("FAIL refreshPrompt: " + (err && err.stack ? err.stack : String(err)));
+        }
+      }
+      logLoad(`settings ${JSON.stringify(checked.patch)}`);
+      jsonResponse(res, 200, { ok: true, value: { ...readXcjConfig(config), identity: IDENTITY } });
+    });
+  }
+  ctx.on("settings/document-updated", (ns) => {
+    if (String(ns) === "xcj" && typeof refreshPrompt === "function") refreshPrompt();
+  });
+}
+
+export const name = PLUGIN_ID;
+export { inject };
+export default { name: PLUGIN_ID, inject, Config, apply };
