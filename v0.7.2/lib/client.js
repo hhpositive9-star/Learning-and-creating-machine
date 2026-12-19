@@ -1,4 +1,4 @@
-// dsh-xcj 0.7.1 · 插件详情页的两个开关 + 作者身份验证（Client UI）
+// dsh-xcj 0.7.2 · 插件详情页的三个开关 + 作者身份验证（Client UI）
 // 用户：想出的昵称全存在 · 哔哩哔哩 UID 2111268152 · https://space.bilibili.com/2111268152
 // 身份戳：XCJ-AUTHOR-2026-12-17 · 水印：© 2026 想出的昵称全存在 · B站 UID 2111268152
 // 只调用宿主同源路由 /dsh-xcj/settings/describe 与 /dsh-xcj/settings/mutate；
@@ -51,6 +51,11 @@ window.__ModuleLoader__.load({
         key: "linkEachTurn",
         title: "同轮补边",
         desc: "这一轮用了 xcj_* 工具（xcj_link 自身不算）后，下一个非 xcj_link 工具调用会被拦下，必须先用 xcj_link 补一条边才能继续。",
+      },
+      {
+        key: "intakeGate",
+        title: "入库双门",
+        desc: "xcj_take 判「放／改」与 xcj_run 的创造闸先查两门：门一·查重（查询词、库内外统计、与旧卡关系）＋门二·实践（真实任务谁/哪次/结果 或 可复现实验 命令/脚本/读数）；缺门或证据不全只写 15-卡包/00-待验区/，不进 15-卡包正式层。关＝不拦。",
       },
     ];
 
@@ -234,7 +239,7 @@ window.__ModuleLoader__.load({
     function Panel() {
       const [state, setState] = React.useState({
         loading: true,
-        values: { netEachTurn: false, linkEachTurn: false },
+        values: { netEachTurn: false, linkEachTurn: false, intakeGate: false },
         identity: null,
         saving: "",
         error: "",
@@ -252,6 +257,7 @@ window.__ModuleLoader__.load({
               values: {
                 netEachTurn: value.netEachTurn === true,
                 linkEachTurn: value.linkEachTurn === true,
+                intakeGate: value.intakeGate === true,
               },
               identity: value.identity || null,
             }));
@@ -292,6 +298,7 @@ window.__ModuleLoader__.load({
             values: {
               netEachTurn: value.netEachTurn === true,
               linkEachTurn: value.linkEachTurn === true,
+              intakeGate: value.intakeGate === true,
             },
             identity: value.identity || s.identity,
           }));
@@ -342,7 +349,7 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { style: head },
-          h("strong", null, "学创机 · 每轮规矩开关"),
+          h("strong", null, "学创机 · 规则开关"),
           h("span", { style: { fontSize: "12px", opacity: 0.6 } }, state.loading ? "读取中…" : state.saving ? "保存中…" : "当前 profile 生效")
         ),
         ...ROWS.map((r) =>
@@ -373,7 +380,7 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { style: foot },
-          "打开时＝提示词规则＋插件层硬闸（拦工具调用）；关＝不注入也不拦。硬闸拦不住模型直接收尾不再调工具的情况。默认关闭，每个 profile 各自设置，重启后保留。"
+          "打开时＝提示词规则＋插件层硬闸（拦工具调用）；关＝不注入也不拦。硬闸拦不住模型直接收尾不再调工具的情况。默认关闭，本机三个开关都在 profile 里打开；每个 profile 各自设置，重启后保留。"
         )
       );
     }

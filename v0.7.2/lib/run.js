@@ -8,6 +8,7 @@
 //   立网 → 抓取 → 校验 → 融入 → 入库 → 长大 → 创造 → 维护 →（回立网）
 import fs from "node:fs";
 import path from "node:path";
+import { checkIntake } from "./intake.js";
 
 export const STATE_FILE = "00-流水线状态.tsv";
 const HEADER = "阶段\t时间\t谁\t备注";
@@ -39,7 +40,7 @@ export const STAGES = [
   },
   {
     id: "入库",
-    machine: "先跑筛：控卡位必须已经判过（judged=true），否则不收。",
+    machine: "先跑筛：控卡位必须已经判过（judged=true），否则不收；0.7.2 开关打开时放／改还要过入库双门（查重＋实践），缺门只进 15-卡包/00-待验区/。",
     judge: "放／改／弃，一句话理由。",
     next: "xcj_ledger（补记）或 xcj_doctor（复核）",
   },
@@ -51,7 +52,7 @@ export const STAGES = [
   },
   {
     id: "创造",
-    machine: "先跑筛：查四层（库／别人／人类／世界，每层答出「空在哪」）＋三条验收（能被判错／失效条件／没参与的人用过 或 自己实验验证），缺一条不算造完。",
+    machine: "先跑筛：查四层（库／别人／人类／世界，每层答出「空在哪」）＋三条验收（能被判错／失效条件／没参与的人用过 或 自己实验验证）＋0.7.2 开关打开时入库双门（查重＋实践），缺一条不算造完。",
     judge: "四层空在哪答不答得全；撞不撞得出第三句；三条验得实不实。",
     next: "xcj_hand → xcj_take",
   },
@@ -68,7 +69,7 @@ function has(v) {
 }
 
 // 机械筛：有判据的自动判；判不了（价值问题）的返回 ok=true，交给控卡位。
-export function gateCheck(stageId, card = {}) {
+export function gateCheck(stageId, card = {}, options = {}) {
   switch (stageId) {
     case "校验": {
       const missing = [];
@@ -95,6 +96,10 @@ export function gateCheck(stageId, card = {}) {
       if (!has(card.failureCondition)) missing.push("失效条件");
       // 第三条「没参与的人用一次」或「自己实验做验证」二选一。
       if (card.usedByOutsider !== true && card.selfTested !== true) missing.push("没参与的人用过／自己实验验证（二选一）");
+      if (options && options.intakeGate === true) {
+        const intake = checkIntake(card);
+        if (!intake.ok) missing.push(`入库双门：${intake.missing.join("、")}`);
+      }
       return missing.length
         ? { ok: false, why: `缺：${missing.join("、")}` }
         : { ok: true, why: "四层齐 + 三条齐" };
@@ -126,7 +131,7 @@ export function appendState(root, { stage, who = "", note = "" }) {
   return { file: f, line };
 }
 
-export function runStep(root, { stage, note = "", who = "", card = {} } = {}) {
+export function runStep(root, { stage, note = "", who = "", card = {}, intakeGate = false } = {}) {
   const state = readState(root);
   const last = state.rows.length > 0 ? state.rows[state.rows.length - 1].split("\t")[0] : "";
 
@@ -140,7 +145,7 @@ export function runStep(root, { stage, note = "", who = "", card = {} } = {}) {
   }
 
   const cur = STAGES[idx];
-  const gate = gateCheck(cur.id, card);
+  const gate = gateCheck(cur.id, card, { intakeGate: intakeGate === true });
   const mark = gate.ok ? note : `${note}${note ? " " : ""}[blocked] ${gate.why}`;
   const appended = appendState(root, { stage: cur.id, who, note: mark });
   return {

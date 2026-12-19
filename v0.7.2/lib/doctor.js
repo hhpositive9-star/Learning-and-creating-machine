@@ -22,10 +22,41 @@ function countMd(dir, depth) {
   if (d > 8) return 0;
   let n = 0;
   for (const e of readDirSafe(dir)) {
-    if (e.isDirectory()) n += countMd(path.join(dir, e.name), d + 1);
+    if (e.isDirectory()) {
+      // 0.7.2：待验区不是卡包正式层，不计入成长/层计数。
+      if (e.name === "00-待验区") continue;
+      n += countMd(path.join(dir, e.name), d + 1);
+    }
     else if (e.isFile() && e.name.toLowerCase().endsWith(".md")) n += 1;
   }
   return n;
+}
+
+function pendingReport(root) {
+  const dir = path.join(root, "15-卡包", "00-待验区");
+  const entries = readDirSafe(dir);
+  const files = entries
+    .filter((e) => e.isFile() && e.name.toLowerCase().endsWith(".md"))
+    .map((e) => e.name)
+    .sort();
+  const reasons = new Map();
+  const ledger = path.join(dir, "00-待验账.tsv");
+  if (fs.existsSync(ledger)) {
+    const lines = fs.readFileSync(ledger, "utf8").split(/\r?\n/).filter((l) => l.trim());
+    if (lines.length) {
+      const head = lines[0].split("\t").map((x) => x.trim());
+      const fcol = head.indexOf("文件");
+      const mcol = head.indexOf("缺门");
+      for (let i = 1; i < lines.length; i += 1) {
+        const cells = lines[i].split("\t");
+        const f = String(cells[fcol] || "").trim();
+        const m = String(cells[mcol] || "").trim();
+        if (f) reasons.set(path.basename(f.replace(/\\/g, "/")), m || "（未记缺门）");
+      }
+    }
+  }
+  const details = files.map((f) => `${f}：${reasons.get(f) || "（未记缺门）"}`);
+  return { count: files.length, details };
 }
 
 function checkTsv(root, rel, label) {
@@ -106,11 +137,22 @@ export function doctor(root) {
 
   checks.push(checkTsv(root, "00-造-样本账.tsv", "样本账（造）"));
 
+  const pending = pendingReport(root);
+  checks.push({
+    id: "pending-intake",
+    title: "待验区（入库双门未过）",
+    level: pending.count > 0 ? "info" : "green",
+    value: `${pending.count} 件待验`,
+    detail: pending.details.slice(0, 20).join("；") + (pending.details.length > 20 ? ` …共 ${pending.details.length} 件` : ""),
+  });
+
   const packDir = path.join(root, "15-卡包");
   const layers = [];
   let layerTotal = 0;
   for (const e of readDirSafe(packDir)) {
     if (!e.isDirectory()) continue;
+    // 0.7.2：待验区单独报，不算卡包的一层。
+    if (e.name === "00-待验区") continue;
     const n = countMd(path.join(packDir, e.name), 0);
     layers.push({ name: e.name, n });
     layerTotal += n;

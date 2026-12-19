@@ -8,9 +8,10 @@
 export const DEFAULT_SETTINGS = Object.freeze({
   netEachTurn: false,
   linkEachTurn: false,
+  intakeGate: false,
 });
 
-export const SETTING_KEYS = Object.freeze(["netEachTurn", "linkEachTurn"]);
+export const SETTING_KEYS = Object.freeze(["netEachTurn", "linkEachTurn", "intakeGate"]);
 
 function unwrap(value) {
   if (value !== null && typeof value === "object" && typeof value.get === "function") {
@@ -74,16 +75,22 @@ export function usageRules(config) {
       "③这一轮用了 xcj_* 工具（xcj_link 自身不算）就在同轮用 xcj_link 补一条边（源=卡或方法，目标=题:用在哪，为什么连=这次怎么用上的，哪次走过=这次），把这一轮用到的卡出边／入边补全；连谁／为什么归控卡位，机器只记；开关打开时插件层硬闸会拦下用了卡之后、补边之前的非 xcj_link 工具调用（仅拦工具调用；模型直接收尾不再调工具时不会触发拦截）"
     );
   }
-  const noSwitch = !s.netEachTurn && !s.linkEachTurn;
+  if (s.intakeGate) {
+    parts.push(
+      "④入库双门（0.7.2 起）：xcj_hand 候选与 xcj_take 放／改 要带 dedup（门一·查重：查询词、库内统计 files/hits、库外统计 ok/total/hits、与旧卡关系 重复/部分重叠/新；零命中也要带统计）与 practice（门二·实践：真实任务谁/哪次/结果，或可复现实验 命令/脚本/读数）；缺门或证据不全只写 15-卡包/00-待验区/，不进 15-卡包 正式层；别的模型说好不算实践；开关关闭＝不拦"
+    );
+  }
+  const noSwitch = !s.netEachTurn && !s.linkEachTurn && !s.intakeGate;
   const head = noSwitch
-    ? "每次互动（由插件详情页两个开关控制提示词与插件层硬闸；当前两个开关均关闭，按轮规则不生效）"
-    : "每次互动（由插件详情页两个开关控制提示词与插件层硬闸）";
+    ? "每次互动（由插件详情页开关控制提示词与插件层硬闸；当前三个开关均关闭，按轮规则不生效）"
+    : "每次互动（由插件详情页开关控制提示词与插件层硬闸）";
   let tail = "";
   if (noSwitch) {
-    tail = "互动仍按上面四步做；联网与同轮补边不按轮强制，也不拦工具调用，需要时自行调用 xcj_check4 / web_search / xcj_link，或在插件页打开「每轮先联网」「同轮补边」两个开关。";
+    tail = "互动仍按上面四步做；联网、同轮补边与入库双门不按轮强制，也不拦工具调用，需要时自行调用 xcj_check4 / web_search / xcj_link，或在插件页打开「每轮先联网」「同轮补边」「入库双门」开关。";
   } else {
     if (!s.netEachTurn) tail += "（「每轮先联网」开关关闭：当前 profile 不按轮强制联网。）";
     if (!s.linkEachTurn) tail += "（「同轮补边」开关关闭：当前 profile 不按轮强制补边。）";
+    if (!s.intakeGate) tail += "（「入库双门」开关关闭：当前 profile 不拦入库放／改。）";
   }
   const line = `${head}：${parts.join(" ")}${tail ? " " + tail : ""}`;
   return line.endsWith("。") ? line : line + "。";

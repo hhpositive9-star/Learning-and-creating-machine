@@ -42,6 +42,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   writeFileSync,
   appendFileSync,
   existsSync,
@@ -131,6 +132,7 @@ import { appendRow, nextSeq } from "./lib/ledger.js";
 import { doctor } from "./lib/doctor.js";
 import { createTree } from "./lib/init.js";
 import { formatHand, writeTake, writeLink } from "./lib/card.js";
+import { checkIntake, describeIntake } from "./lib/intake.js";
 import { growReport } from "./lib/grow.js";
 import { runStep, readState } from "./lib/run.js";
 import { gateCheck } from "./lib/gate.js";
@@ -346,6 +348,349 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
     linkErr = e.message;
   }
   check("link：缺 why 拒绝", /why 为空/.test(linkErr), linkErr.split("\n")[0]);
+
+  // ── 0.7.2 入库双门（intake.js / card.js / run.js / doctor.js）──
+  {
+    const dedupOK = () => ({
+      query: "入库双门测试词",
+      inside: { files: 20, hits: 0 },
+      outside: { ok: 6, total: 6, hits: 0 },
+      relation: "新",
+    });
+    const realOK = () => ({
+      type: "real",
+      who: "测试控卡位",
+      when: "2026-12-19 第2批",
+      result: "真实任务用了一次，按预期成立",
+    });
+    const expOK = () => ({
+      type: "experiment",
+      command: "node -e 1+1",
+      script: "跑一次取输出",
+      readings: "2",
+    });
+    const base = () => ({
+      verdict: "放",
+      judge: "测试控卡位",
+      sentence: "入库双门测试判据",
+      source: "a.md:1",
+      sourceB: "b.md:2",
+      branch: "15-卡包/01-跨书卡",
+      kind: "形卡",
+      v1: "反例",
+      v2: "失效条件",
+      v3: "没参与的人用过",
+    });
+
+    const emptyGate = checkIntake({});
+    check(
+      "intake：空证据两门都缺",
+      !emptyGate.ok && emptyGate.missing.some((x) => x.includes("门一")) && emptyGate.missing.some((x) => x.includes("门二")),
+      JSON.stringify(emptyGate.missing)
+    );
+    check("intake：双门齐（零命中带统计）", checkIntake({ dedup: dedupOK(), practice: realOK() }).ok);
+    const negInside = checkIntake({ dedup: { ...dedupOK(), inside: { hits: 0 } }, practice: realOK() });
+    check(
+      "intake：负例·库内零命中没统计",
+      !negInside.ok && negInside.missing.some((x) => x.includes("库内")),
+      JSON.stringify(negInside.missing)
+    );
+    const negOutside = checkIntake({ dedup: { ...dedupOK(), outside: { ok: 0, total: 6, hits: 0 } }, practice: realOK() });
+    check(
+      "intake：负例·库外零命中 0 成功源",
+      !negOutside.ok && negOutside.missing.some((x) => x.includes("库外零命中统计")),
+      JSON.stringify(negOutside.missing)
+    );
+    const negTotal = checkIntake({ dedup: { ...dedupOK(), outside: { ok: 7, total: 6, hits: 0 } }, practice: realOK() });
+    check(
+      "intake：负例·库外成功源多于总数",
+      !negTotal.ok && negTotal.missing.some((x) => x.includes("ok≤total")),
+      JSON.stringify(negTotal.missing)
+    );
+    const negRelation = checkIntake({ dedup: { ...dedupOK(), relation: "差不多" }, practice: realOK() });
+    check(
+      "intake：负例·关系不在三档",
+      !negRelation.ok && negRelation.missing.some((x) => x.includes("与旧卡关系")),
+      JSON.stringify(negRelation.missing)
+    );
+    const negQuery = checkIntake({ dedup: { ...dedupOK(), query: "" }, practice: realOK() });
+    check(
+      "intake：负例·没写查询词",
+      !negQuery.ok && negQuery.missing.some((x) => x.includes("dedup.query")),
+      JSON.stringify(negQuery.missing)
+    );
+    const negOpinion = checkIntake({
+      dedup: dedupOK(),
+      practice: { type: "opinion", who: "别的模型", result: "说好" },
+    });
+    check(
+      "intake：负例·别的模型说好不算实践",
+      !negOpinion.ok && negOpinion.missing.some((x) => x.includes("实践类型")),
+      JSON.stringify(negOpinion.missing)
+    );
+    const negRealWhen = checkIntake({
+      dedup: dedupOK(),
+      practice: { type: "real", who: "甲", result: "成立" },
+    });
+    check(
+      "intake：负例·真实任务缺哪次",
+      !negRealWhen.ok && negRealWhen.missing.some((x) => x.includes("practice.when")),
+      JSON.stringify(negRealWhen.missing)
+    );
+    const negExpRead = checkIntake({
+      dedup: dedupOK(),
+      practice: { type: "experiment", command: "node -e 1+1", script: "跑一次" },
+    });
+    check(
+      "intake：负例·实验缺读数",
+      !negExpRead.ok && negExpRead.missing.some((x) => x.includes("practice.readings")),
+      JSON.stringify(negExpRead.missing)
+    );
+    const desc = describeIntake({ dedup: dedupOK(), practice: realOK() }).join("\n");
+    check(
+      "intake：describe 写出两门细节",
+      desc.includes("入库双门：齐") && desc.includes("门一·查重：查询词=入库双门测试词") && desc.includes("门二·实践：真实任务"),
+      desc
+    );
+    const handWithGate = formatHand({ ...base(), dedup: dedupOK(), practice: realOK() });
+    check(
+      "hand：候选卡带入库双门证据",
+      handWithGate.includes("入库双门：齐") && handWithGate.includes("库内 files=20 hits=0") && handWithGate.includes("门二·实践：真实任务"),
+      handWithGate.split("\n").filter((x) => x.includes("入库双门")).join(" | ")
+    );
+
+    const iroot2 = makeTmp("dsn-xcj-intake-");
+    createTree(iroot2);
+    const sample2 = join(iroot2, "00-造-样本账.tsv");
+    const sampleRows = () => readFileSync(sample2, "utf8").split(/\r?\n/).filter((l) => l.trim()).length - 1;
+    const absorb2 = join(iroot2, "15-卡包", "吸收台账.tsv");
+    const absorbRows = () =>
+      existsSync(absorb2) ? readFileSync(absorb2, "utf8").split(/\r?\n/).filter((l) => l.trim()).length : 0;
+    const absorbBefore = absorbRows();
+    const pendingDir = join(iroot2, "15-卡包", "00-待验区");
+    const pendingLedger = join(pendingDir, "00-待验账.tsv");
+
+    const p1 = writeTake(iroot2, { ...base(), file: "待验-一缺两门.md" }, { intakeGate: true });
+    check(
+      "take：缺双门→待验不写正式卡",
+      p1.pending === true && p1.written === false && p1.rel === "15-卡包/00-待验区/待验-一缺两门.md" && existsSync(p1.file),
+      `pending=${p1.pending} rel=${p1.rel}`
+    );
+    check(
+      "take：待验卡正文写待验原因",
+      readFileSync(p1.file, "utf8").includes("待验原因：") &&
+        readFileSync(p1.file, "utf8").includes("门一·查重") &&
+        readFileSync(p1.file, "utf8").includes("门二·实践"),
+      "待验原因在"
+    );
+    check(
+      "take：待验账落一行",
+      existsSync(pendingLedger) && readFileSync(pendingLedger, "utf8").includes("待验-一缺两门.md") && p1.pendingRow.includes("门一"),
+      p1.pendingRow
+    );
+
+    const p2 = writeTake(
+      iroot2,
+      { ...base(), file: "待验-二缺实践.md", dedup: dedupOK() },
+      { intakeGate: true }
+    );
+    check(
+      "take：只缺门二→待验并列门二",
+      p2.pending === true && p2.missing.some((x) => x.includes("门二")) && !p2.missing.some((x) => x.includes("门一·查重")),
+      JSON.stringify(p2.missing)
+    );
+    const p3 = writeTake(
+      iroot2,
+      {
+        ...base(),
+        file: "待验-三模型说好.md",
+        dedup: dedupOK(),
+        practice: { type: "opinion", who: "别的模型", result: "说好" },
+      },
+      { intakeGate: true }
+    );
+    check(
+      "take：别的模型说好只进待验",
+      p3.pending === true && p3.missing.some((x) => x.includes("实践类型")),
+      JSON.stringify(p3.missing)
+    );
+    const p4 = writeTake(
+      iroot2,
+      { ...base(), file: "待验-四缺when.md", dedup: dedupOK(), practice: { type: "real", who: "甲", result: "成立" } },
+      { intakeGate: true }
+    );
+    check(
+      "take：真实任务缺字段→待验",
+      p4.pending === true && p4.missing.some((x) => x.includes("practice.when")),
+      JSON.stringify(p4.missing)
+    );
+    const p5 = writeTake(
+      iroot2,
+      {
+        ...base(),
+        file: "待验-五缺读数.md",
+        dedup: dedupOK(),
+        practice: { type: "experiment", command: "node -e 1+1", script: "跑一次" },
+      },
+      { intakeGate: true }
+    );
+    check(
+      "take：实验缺读数→待验",
+      p5.pending === true && p5.missing.some((x) => x.includes("practice.readings")),
+      JSON.stringify(p5.missing)
+    );
+
+    const pendingMds = readdirSync(pendingDir).filter((n) => n.endsWith(".md"));
+    const pendingRows = readFileSync(pendingLedger, "utf8").split(/\r?\n/).filter((l) => l.trim()).length - 1;
+    check("take：五件待验各自成卡不覆盖", pendingMds.length === 5, `pending=${pendingMds.length}`);
+    check("take：待验账五行", pendingRows === 5, `rows=${pendingRows}`);
+    check("take：待验不进样本账", sampleRows() === 0, `sampleRows=${sampleRows()}`);
+    check("take：待验不进吸收台账", absorbRows() === absorbBefore, `absorb=${absorbRows()}/${absorbBefore}`);
+
+    const offTake = writeTake(iroot2, { ...base(), file: "关不拦-写卡.md" }, { intakeGate: false });
+    check(
+      "take：开关关＝旧行为照写正式卡",
+      offTake.written === true && offTake.pending === false && offTake.rel.startsWith("15-卡包/01-跨书卡/") && existsSync(offTake.file),
+      `rel=${offTake.rel}`
+    );
+    check("take：开关关记样本账", sampleRows() === 1, `sampleRows=${sampleRows()}`);
+
+    const goodTake = writeTake(
+      iroot2,
+      { ...base(), file: "双门-齐-real.md", dedup: dedupOK(), practice: realOK() },
+      { intakeGate: true }
+    );
+    check(
+      "take：双门齐→写正式卡",
+      goodTake.written === true && goodTake.pending === false && goodTake.rel === "15-卡包/01-跨书卡/双门-齐-real.md",
+      `rel=${goodTake.rel}`
+    );
+    check(
+      "take：正式卡写入双门证据",
+      readFileSync(goodTake.file, "utf8").includes("入库双门：齐") &&
+        readFileSync(goodTake.file, "utf8").includes("库内 files=20 hits=0") &&
+        readFileSync(goodTake.file, "utf8").includes("门二·实践：真实任务"),
+      "证据在正文"
+    );
+    check("take：双门齐记样本账", sampleRows() === 2, `sampleRows=${sampleRows()}`);
+
+    const expTake = writeTake(
+      iroot2,
+      { ...base(), file: "双门-齐-experiment.md", dedup: { ...dedupOK(), relation: "部分重叠" }, practice: expOK() },
+      { intakeGate: true }
+    );
+    check(
+      "take：可复现实验可入库",
+      expTake.written === true && readFileSync(expTake.file, "utf8").includes("可复现实验；命令=node -e 1+1；脚本=跑一次取输出；读数=2"),
+      `rel=${expTake.rel}`
+    );
+    const resub = writeTake(
+      iroot2,
+      { ...base(), file: "双门-补齐重递.md", dedup: dedupOK(), practice: realOK() },
+      { intakeGate: true }
+    );
+    check(
+      "take：补齐后可重递写正式卡",
+      resub.written === true && !resub.pending && existsSync(resub.file) && sampleRows() === 4,
+      `sampleRows=${sampleRows()}`
+    );
+
+    const docI = doctor(iroot2);
+    const pc = docI.checks.find((c) => c.id === "pending-intake");
+    check("doctor：报待验件数", !!pc && pc.value.includes("5 件待验"), pc ? pc.value : "无 pending-intake");
+    check(
+      "doctor：报缺门原因",
+      !!pc && pc.detail.includes("门一·查重") && pc.detail.includes("门二·实践"),
+      pc ? pc.detail.slice(0, 120) : ""
+    );
+    const layerPack = docI.checks.find((c) => c.id === "layer-15-卡包");
+    const growCheck = docI.checks.find((c) => c.id === "grow");
+    check(
+      "doctor：待验区不计入正式计数",
+      !!layerPack && !String(layerPack.detail).includes("00-待验区") &&
+        !!growCheck && !String(growCheck.detail).includes("00-待验区"),
+      layerPack ? layerPack.detail : "无层计数"
+    );
+
+    const rroot = makeTmp("dsn-xcj-run-intake-");
+    createTree(rroot);
+    const cardBase = {
+      source: "a.md:1",
+      branch: "15-卡包/01-跨书卡",
+      canJudge: "能",
+      judged: true,
+      fourLayer: { 库: "库内空在哪", 别人: "别人空在哪", 人类: "人类空在哪", 世界: "世界空在哪" },
+      falsifiable: true,
+      failureCondition: "失效条件",
+      usedByOutsider: true,
+    };
+    const rBlocked = runStep(rroot, { stage: "创造", who: "test", card: cardBase, intakeGate: true });
+    check(
+      "run：创造闸开双门缺证据→blocked",
+      rBlocked.blocked === true && rBlocked.gate.why.includes("入库双门") && rBlocked.gate.why.includes("门一·查重") && rBlocked.gate.why.includes("门二·实践"),
+      rBlocked.gate.why
+    );
+    const rHalf = runStep(rroot, {
+      stage: "创造",
+      who: "test",
+      card: { ...cardBase, dedup: dedupOK() },
+      intakeGate: true,
+    });
+    check(
+      "run：有查重缺实践也 blocked",
+      rHalf.blocked === true && rHalf.gate.why.includes("门二·实践"),
+      rHalf.gate.why
+    );
+    const rPass = runStep(rroot, {
+      stage: "创造",
+      who: "test",
+      card: { ...cardBase, dedup: dedupOK(), practice: realOK() },
+      intakeGate: true,
+    });
+    check("run：创造闸双门齐→过闸", rPass.blocked === false && rPass.gate.ok === true, rPass.gate.why);
+    const rOff = runStep(rroot, { stage: "创造", who: "test", card: cardBase, intakeGate: false });
+    check("run：开关关→旧行为照过", rOff.blocked === false && rOff.gate.ok === true, rOff.gate.why);
+
+    check(
+      "settings：intakeGate 默认关",
+      DEFAULT_SETTINGS.intakeGate === false && readXcjConfig({}).intakeGate === false &&
+        readXcjConfig({ intakeGate: "yes" }).intakeGate === false,
+      JSON.stringify(readXcjConfig({}))
+    );
+    check(
+      "settings：intakeGate 可解包可补丁",
+      readXcjConfig({ intakeGate: { get: () => true } }).intakeGate === true &&
+        validateSettingPatch({ intakeGate: true }).ok &&
+        !validateSettingPatch({ intakeGate: "true" }).ok,
+      "intakeGate 开关"
+    );
+    const intakeText = usageRules({ netEachTurn: true, linkEachTurn: true, intakeGate: true });
+    check(
+      "settings：开双门写进提示词",
+      intakeText.includes("入库双门") && intakeText.includes("dedup") && intakeText.includes("practice") && intakeText.includes("00-待验区"),
+      intakeText.slice(0, 120)
+    );
+    check(
+      "settings：关双门不写双门规则",
+      !usageRules({}).includes("④入库双门") && usageRules({}).includes("不按轮强制"),
+      "关不写规则"
+    );
+    const indexSrc2 = readFileSync(new URL("./lib/index.js", import.meta.url), "utf8");
+    const clientSrc2 = readFileSync(new URL("./lib/client.js", import.meta.url), "utf8");
+    check(
+      "index：Config 与工具接 intakeGate",
+      indexSrc2.includes("intakeGate: z.boolean()") &&
+        indexSrc2.includes("readConfiguredSettings") &&
+        indexSrc2.includes("writeTake(pickRoot(args), args || {}, { intakeGate") &&
+        indexSrc2.includes("intakeGate: readConfiguredSettings().intakeGate === true"),
+      "index 接线"
+    );
+    check(
+      "client：面板第三开关入库双门",
+      clientSrc2.includes('key: "intakeGate"') && clientSrc2.includes("入库双门") && clientSrc2.includes("intakeGate: value.intakeGate === true"),
+      "client 第三开关"
+    );
+  }
 
   const groot = makeTmp("dsn-xcj-grow-");
   const mk = (dir, names) => {

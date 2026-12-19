@@ -57,15 +57,15 @@ xcj_init root=D:\my-kit
 |---|---|---|
 | `xcj_init` | 骨 | 给空目录立最小树：入口（定义＋十九工具表）＋动作层六页＋骨/边表/卡格式/状态＋卡种表＋图书馆总纲/管理员/研究员/分区表/借书账＋三本空账（样本/取用/产出） |
 | `xcj_lookup` | 查 | 报「有没有、第几件、哪一行」+ 扫描统计 |
-| `xcj_hand` | 递 | 把候选判据做成「候选卡」，不写盘 |
-| `xcj_take` | 收 | 收控卡位的「放/改/弃」：放改→写卡+样本账+吸收台账；弃→取用账 |
+| `xcj_hand` | 递 | 把候选判据做成「候选卡」，带上入库双门证据（`dedup` 查重＋`practice` 实践），不写盘 |
+| `xcj_take` | 收 | 收控卡位的「放/改/弃」：放改先查入库双门（`intakeGate` 开时）——齐→写卡+样本账+吸收台账；缺门/证据不全→只写 `15-卡包/00-待验区/`+`00-待验账.tsv`，不进正式卡包；弃→取用账 |
 | `xcj_ledger` | 记 | 单独记账（样本账/取用账/产出账三本），只追加，写前留底 |
-| `xcj_doctor` | 检 | 门类 00- 数（入口/骨/卡格式）／入口唯一／账指文件在不在／层级成长 |
+| `xcj_doctor` | 检 | 门类 00- 数（入口/骨/卡格式）／入口唯一／账指文件在不在／待验区件数与缺门原因／层级成长（待验区不计入正式层） |
 | `xcj_link` | 连边 | 写边表一行：源｜目标｜为什么连｜哪次走过 |
 | `xcj_borrow` | 借书 | 图书馆进料三档：借＝只留指针／抄＝摘句成笔记（带出处）／复印＝原文搬进库；都记 `00-借书账.tsv` |
 | `xcj_patrol` | 巡查 | 管理员只读巡查：近 N 天动过却不在目录页/产出账/词表/账里的角落新件＋没挂目录页的目录 |
 | `xcj_grow` | 长大 | 按卡种前缀认卡（00-/README/_ 不算），报哪一组攒够该规整（规模线默认 10，可调；零散/单组/该规整） |
-| `xcj_run` | 循环 | 八步状态机，每步报「机器做什么／控卡位判什么／下一步」 |
+| `xcj_run` | 循环 | 八步状态机，每步报「机器做什么／控卡位判什么／下一步」；创造闸在 `intakeGate` 开时同样查入库双门 |
 | `xcj_gate` | 闸 | 动手前七问逐项答，机器只查答没答（full/small/urgent） |
 | `xcj_move` | 成法 | 创造后半段（剥→验→移→连），查每格填没填；点子/候选/法 |
 | `xcj_level` | 登记 | 五级登记（形→件→卡→节→枝），带 `kind`+`grid` 按卡种格表（规：单一 形卡/概念卡/法卡/判据卡；复合 书卡/章卡/场卡/事件卡/人物卡/……/世界卡；用途 样卡）判格3，报现在第几级、升下一级缺什么 |
@@ -81,10 +81,10 @@ xcj_init root=D:\my-kit
 
 - 机器只判「有没有、齐不齐、在不在」，不判「好不好、要不要」。
 - 每条判断都停在控卡位；控卡位可以是用户、智能体、其他用户或本地大模型。
-- `xcj_run` 四道自动闸：校验缺出处/枝位/能判真假 → blocked；融入缺枝位 → blocked；入库没判过 → 不收；创造缺三条验收 → blocked（v3 认「没参与的人用过 或 自己实验验证 selfTested」）。
+- `xcj_run` 四道自动闸：校验缺出处/枝位/能判真假 → blocked；融入缺枝位 → blocked；入库没判过 → 不收；创造缺三条验收 → blocked（v3 认「没参与的人用过 或 自己实验验证 selfTested」；0.7.2 开关 `intakeGate` 开时再加 `dedup`＋`practice` 两门）。
 - 维护：`xcj_grow` 只报数不合卡（合卡归控卡位判断）；`xcj_orphan` 只读清点；`xcj_decay` 扫描候选，判后写卡尾＋降档账。
 - 红了先修，别边红边造。
-- 用向（可选，0.7.0 起带插件层硬闸）：用之前也要学；「每个有工具调用的轮必须联网一次」（`xcj_check4` 网络 / `web_search` 等）和「这一轮用了 `xcj_*` 工具就在同轮用 `xcj_link` 补一条边」这两条，由插件详情页两个开关控制（默认关）。开关打开时同时改提示词并拦工具调用：没先联网时非联网工具调用被拒（`NET_FIRST`），用了卡还没补边时非 `xcj_link` 工具调用被拒（`LINK_FIRST`）。**边界**：插件层只拦工具调用；模型用了卡后直接文字收尾、不再调工具时不会触发拦截。本机制经控制面 `ctx.tools.guard` 实现，开关关＝不拦。
+- 用向（可选，0.7.0 起带插件层硬闸）：用之前也要学；「每个有工具调用的轮必须联网一次」（`xcj_check4` 网络 / `web_search` 等）和「这一轮用了 `xcj_*` 工具就在同轮用 `xcj_link` 补一条边」这两条，由插件详情页的「每轮先联网」「同轮补边」开关控制（默认关）。开关打开时同时改提示词并拦工具调用：没先联网时非联网工具调用被拒（`NET_FIRST`），用了卡还没补边时非 `xcj_link` 工具调用被拒（`LINK_FIRST`）。**边界**：插件层只拦工具调用；模型用了卡后直接文字收尾、不再调工具时不会触发拦截。本机制经控制面 `ctx.tools.guard` 实现，开关关＝不拦。0.7.2 的「入库双门」开关（`intakeGate`）不是每轮硬闸，它在 `xcj_take` 放/改与 `xcj_run` 创造闸时查 `dedup`（查重）＋`practice`（实践）；缺门只写待验区（默认关，本机开；关＝不拦）。
 
 ## 五、换机器用（环境变量，都不强求）
 
@@ -101,19 +101,20 @@ xcj_init root=D:\my-kit
 
 测试命令：`node test.mjs`（任意目录、任意系统都能跑；不需要 DSH 宿主）。
 
-## 六、插件详情页的两个开关（0.5.5 起；0.7.0 起带插件层硬闸）
+## 六、插件详情页的三个开关（0.5.5 起；0.7.0 起带插件层硬闸；0.7.2 起加入库双门）
 
-在 Plugins 里打开 dsh-xcj 的详情页，描述和工具行之间有两个开关：
+在 Plugins 里打开 dsh-xcj 的详情页，描述和工具行之间有三个开关：
 
 | 开关 | 打开后（提示词＋硬闸） | 默认 |
 |---|---|---|
 | 每轮先联网 | 提示词：每个有工具调用的轮先调 `xcj_check4`（网络）或 `web_search` 一次；硬闸：这一轮没联网前，除联网工具外的工具调用被拒（`NET_FIRST`） | 关 |
 | 同轮补边 | 提示词：这一轮用了 `xcj_*` 工具（`xcj_link` 自身不算）就在同轮用 `xcj_link` 补一条边；硬闸：用了卡后、补边前，除 `xcj_link` 外的工具调用被拒（`LINK_FIRST`） | 关 |
+| 入库双门 | 提示词：`xcj_hand` 候选与 `xcj_take` 放/改 要带 `dedup`（查询词、库内/库外统计、与旧卡关系；零命中也要带统计）＋`practice`（真实任务谁/哪次/结果，或可复现实验 命令/脚本/读数；别的模型说好不算实践）；`xcj_take` 放/改缺门或证据不全只写 `15-卡包/00-待验区/` + `00-待验账.tsv`，`xcj_run` 创造闸同查两门；`xcj_doctor` 报待验件数与缺门原因。**不是每轮硬闸，不拦工具调用** | 关 |
 
-- 开关打开时既写提示词也真的拦（插件层 `ctx.tools.guard`，按会话的轮记状态：新一条用户消息重置；联网工具通过即记联网完成；`xcj_*` 用卡通过即记待补边；`xcj_link` 通过即清待补边）。关着时不写也不拦。
+- 前两个开关打开时既写提示词也真的拦（插件层 `ctx.tools.guard`，按会话的轮记状态：新一条用户消息重置；联网工具通过即记联网完成；`xcj_*` 用卡通过即记待补边；`xcj_link` 通过即清待补边）。关着时不写也不拦。第三个开关在做 `xcj_take` 放/改 与 `xcj_run` 创造闸时查双门；关＝不拦（旧行为）。
 - **硬闸拦不到的地方**：模型用了卡后不调工具、直接文字收尾——插件层没有下一次工具调用可拦，别把硬闸当全量保险。
 - 改了立刻生效（下一次工具调用起），配置写在当前 profile，重启后保留；换 profile 各自设置。
-- 对应 `Config` 字段：`netEachTurn`、`linkEachTurn`（`.volatile()` 布尔）、`root`（可选字符串，默认空＝按上面顺序回落）。同源路由：`/dsh-xcj/settings/describe`（GET）、`/dsh-xcj/settings/mutate`（POST，body 如 `{"netEachTurn":true}`）。
+- 对应 `Config` 字段：`netEachTurn`、`linkEachTurn`、`intakeGate`（`.volatile()` 布尔）、`root`（可选字符串，默认空＝按上面顺序回落）。同源路由：`/dsh-xcj/settings/describe`（GET）、`/dsh-xcj/settings/mutate`（POST，body 如 `{"netEachTurn":true}` 或 `{"intakeGate":true}`）。
 
 ## 七、定时任务（可选）
 
@@ -171,22 +172,22 @@ node -e "import('./lib/identity.js').then(m=>{const i=m.buildIdentity(JSON.parse
 
 输出应与面板上的整份身份 SHA-256 完全一致（64 位小写十六进制）。改任意字段（名字、UID、版本、水印、身份戳、任意工具哈希）都会让旧哈希对不上。可用 `node test.mjs` 一键复核：它会逐个重算 19 个工具模块文件的 SHA-256，与身份记录里的 `tools[]` 比对。
 
-### 十九个工具对应的模块文件哈希（0.7.1）
+### 十九个工具对应的模块文件哈希（0.7.2 第 2 批后）
 
 | 工具 | 模块 | SHA-256（文件内容） |
 |---|---|---|
-| xcj_init | `lib/init.js` | `b24bebbe90b8d4213256ade51c9da028f79ca18fc9cf923896ea96be3b4b8cbd` |
+| xcj_init | `lib/init.js` | `6400172a188d450854889552993b3432a6b51f4e5a29035063c291336a09ce99` |
 | xcj_lookup | `lib/scan.js` | `23303d1d6856dc2ad1eb05d7e873b54587a12e3d23333d2e6151e878ed8eb452` |
-| xcj_hand | `lib/card.js` | `f8443a7c2374e9aba7bfb68c2e9abaa6e9e65eba5ac5b2aaf984f08ecc62e9d4` |
-| xcj_take | `lib/card.js` | `f8443a7c2374e9aba7bfb68c2e9abaa6e9e65eba5ac5b2aaf984f08ecc62e9d4` |
+| xcj_hand | `lib/card.js` | `a09e329cecf5987b50449ed9c1850f3c2f3036d809458f34307b0a2b46e83819` |
+| xcj_take | `lib/card.js` | `a09e329cecf5987b50449ed9c1850f3c2f3036d809458f34307b0a2b46e83819` |
 | xcj_ledger | `lib/ledger.js` | `b0d0972b0f566fc6e625eb3fbd3afee247996fcbc4b929414cbd56de6aa2fd8c` |
-| xcj_doctor | `lib/doctor.js` | `1487ca6a99a1f1cb968ca52f5f9978c0b109140f2cd40f93faf5867334ccb312` |
-| xcj_link | `lib/card.js` | `f8443a7c2374e9aba7bfb68c2e9abaa6e9e65eba5ac5b2aaf984f08ecc62e9d4` |
+| xcj_doctor | `lib/doctor.js` | `c6ea73f06dae512b12811cbe2336dc531fb34722eb7d09aedc99e07704ae85f2` |
+| xcj_link | `lib/card.js` | `a09e329cecf5987b50449ed9c1850f3c2f3036d809458f34307b0a2b46e83819` |
 | xcj_borrow | `lib/borrow.js` | `427a1fa9a08a64ce05f3841e1baef24c7867f6fae00dc20a775fad1e66d39c4b` |
 | xcj_patrol | `lib/patrol.js` | `662972d6189a330792d7e5af9565c36414f9365ddaa097a94733cad8733dbf1d` |
 | xcj_grow | `lib/grow.js` | `f1888d0e3cdacc9363846f44f01de693488e555e895e99bce7d4b4d2c9c799be` |
 | xcj_gate | `lib/gate.js` | `770f6e08ce080c9fd858fd2a30f810499ddbdb9946acce73dd243fbdb5b1be48` |
-| xcj_run | `lib/run.js` | `7fbd60ab173cf8c50789050b0073d037542aa56e38c27377c04cc3c5c2b95ca0` |
+| xcj_run | `lib/run.js` | `3b7ea111c2023ecbc1b87d42bb55cd59941227a1d66f3447cbb6a9647f3f558f` |
 | xcj_move | `lib/move.js` | `587899093c23b38c04aca69a003d22bba5c3e47c78c7f8a6185731e3cad3b76d` |
 | xcj_level | `lib/level.js` | `3fa9c96b69234b66d35457916721cf77f3941dda2fb3adf23668a923caddda80` |
 | xcj_up | `lib/up.js` | `c092ff95e8b6b1c9b73cddac864212dabed6f233294bfd2c877705af6d87be04` |

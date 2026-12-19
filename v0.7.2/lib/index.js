@@ -64,10 +64,12 @@ const inject = ["tools", "systemPrompt", "webServer"];
 export const Config = z.object({
   netEachTurn: z.boolean().default(false).volatile(),
   linkEachTurn: z.boolean().default(false).volatile(),
+  intakeGate: z.boolean().default(false).volatile(),
   root: z.string().default(""),
 });
 // 默认库根目录解析顺序：显式 root 参数 > XCJ_ROOT 环境变量 > 插件配置 root > 当前工作目录。
 let readConfiguredRoot = () => "";
+let readConfiguredSettings = () => ({ netEachTurn: false, linkEachTurn: false, intakeGate: false });
 
 function pickRoot(args) {
   const raw = args && args.root ? String(args.root).trim() : "";
@@ -239,7 +241,7 @@ function buildHandTool() {
   return defineTool({
     name: "xcj_hand",
     description:
-      "学创机·递（第三器官）：把一条判断候选格式化成「候选卡」——判据、出处、候选枝位、三问。只输出文本，不写盘、不判。交给控卡位判（用户、智能体、其他用户或模型）。",
+      "学创机·递（第三器官）：把一条判断候选格式化成「候选卡」——判据、出处、候选枝位、三问、入库双门证据（dedup 查重＋practice 实践）。只输出文本，不写盘、不判。交给控卡位判（用户、智能体、其他用户或模型）。",
     parameters: {
       sentence: { type: "string", description: "候选判据，一句；≤300 字。必填。" },
       source: { type: "string", description: "出处，文件:行号。必填。" },
@@ -251,6 +253,18 @@ function buildHandTool() {
       v1: { type: "string", description: "可选。能被判错的反例。" },
       v2: { type: "string", description: "可选。失效条件。" },
       v3: { type: "string", description: "可选。没参与的人用一次的结果。" },
+      dedup: {
+        type: "object",
+        additionalProperties: true,
+        description:
+          "门一·查重（0.7.2 入库双门）。query=查询词；inside={files,hits}=库内 xcj_lookup 扫到文件数/命中数；outside={ok,total,hits}=库外 xcj_check4 或 web_search 成功源数/总源数/命中数；relation=与旧卡关系：重复/部分重叠/新。零命中也要带统计（库内 files≥1，库外 ok≥1）。",
+      },
+      practice: {
+        type: "object",
+        additionalProperties: true,
+        description:
+          "门二·实践（0.7.2 入库双门）。type=real：{who 谁, when 哪次, result 结果}；或 type=experiment：{command 命令, script 脚本/步骤, readings 读数}。别的模型说好、讲得通不算实践。",
+      },
       notes: { type: "string", description: "可选。备注。" },
     },
     output: {
@@ -275,7 +289,7 @@ function buildTakeTool() {
   return defineTool({
     name: "xcj_take",
     description:
-      "学创机·收（第四器官）：控卡位判完，把判断原样收下。放/改 → 写一张卡进卡包 + 样本账记一行；弃 → 不写卡，只记取用账。机器不判，只记录谁判的、判了什么。",
+      "学创机·收（第四器官）：控卡位判完，把判断原样收下。放/改 先查入库双门（dedup 查重＋practice 实践）：齐→写卡进 15-卡包 + 样本账记一行；缺门或证据不全→只写 15-卡包/00-待验区/ 并记待验账，不进正式卡包；弃→不写卡，只记取用账。开关 intakeGate 关＝不拦（默认本机开）。机器不判，只记录谁判的、判了什么。",
     parameters: {
       verdict: { type: "string", enum: ["放", "改", "弃"], description: "控卡位的判决。必填。" },
       judge: { type: "string", description: "谁判的（人/模型名）。必填。" },
@@ -290,6 +304,18 @@ function buildTakeTool() {
       v1: { type: "string", description: "可选。能被判错。" },
       v2: { type: "string", description: "可选。失效条件。" },
       v3: { type: "string", description: "可选。没参与的人用一次。" },
+      dedup: {
+        type: "object",
+        additionalProperties: true,
+        description:
+          "门一·查重。query=查询词；inside={files,hits}=库内统计；outside={ok,total,hits}=库外统计；relation=重复/部分重叠/新。零命中也要带统计。缺门时（intakeGate 开）只进待验区。",
+      },
+      practice: {
+        type: "object",
+        additionalProperties: true,
+        description:
+          "门二·实践。type=real：{who,when,result}；或 type=experiment：{command,script,readings}。别的模型说好不算实践。",
+      },
       reason: { type: "string", description: "可选。判的理由，尤其「改」和「弃」要写。" },
       dir: { type: "string", description: "可选。卡写到哪个子目录，默认 15-卡包/01-跨书卡。" },
       file: { type: "string", description: "可选。卡文件名；默认 卡-<时间戳>.md。" },
@@ -302,16 +328,33 @@ function buildTakeTool() {
         properties: {
           verdict: { type: "string" },
           written: { type: "boolean" },
+          pending: { type: "boolean" },
           file: { type: "string" },
           rel: { type: "string" },
           bytes: { type: "number" },
+          missing: { type: "array", items: { type: "string" } },
           row: { type: "string" },
           backup: { type: "string" },
           absorb: { type: "string" },
           absorbFile: { type: "string" },
+          pendingRow: { type: "string" },
+          pendingFile: { type: "string" },
         },
       },
       render(args, value) {
+        if (value.pending) {
+          return [
+            {
+              type: "text",
+              text: [
+                `判「${value.verdict}」缺入库双门，未进 15-卡包 正式层，已写待验区：${value.rel}（${value.bytes} B）`,
+                `待验原因：${(value.missing || []).join("、") || "（未给）"}`,
+                `待验账：${value.pendingFile || "（未写）"} → ${value.pendingRow || ""}`,
+                `留底：${value.backup || "（无旧账可留）"}`,
+              ].join("\n"),
+            },
+          ];
+        }
         if (!value.written) {
           return [{ type: "text", text: `判「弃」已记入取用账（不写卡）。\n${value.row}` }];
         }
@@ -329,7 +372,7 @@ function buildTakeTool() {
       },
     },
     async execute(args) {
-      return writeTake(pickRoot(args), args || {});
+      return writeTake(pickRoot(args), args || {}, { intakeGate: readConfiguredSettings().intakeGate === true });
     },
   });
 }
@@ -395,7 +438,7 @@ function buildDoctorTool() {
   return defineTool({
     name: "xcj_doctor",
     description:
-      "学创机·检（第六器官，只读）：查门类 00- 文件（入口/骨/卡格式）超没超 3 个、入口是不是唯一、四层各多少 md、样本账「文件」列指向的文件在不在、卡包各层成长计数、历史留底多少份。不写不删不改。",
+      "学创机·检（第六器官，只读）：查门类 00- 文件（入口/骨/卡格式）超没超 3 个、入口是不是唯一、四层各多少 md、样本账「文件」列指向的文件在不在、待验区（15-卡包/00-待验区/）件数与缺门原因、卡包各层成长计数、历史留底多少份。不写不删不改。",
     parameters: { root: ROOT_PARAM },
     output: {
       schema: {
@@ -727,7 +770,7 @@ function buildRunTool() {
         type: "object",
         additionalProperties: true,
         description:
-          "可选。正在过闸的卡/件。机器用它跑自动筛：校验要 source（文件:行号）/branch/canJudge；融入要 branch；入库要 judged=true（控卡位判过）；创造要 fourLayer（四层各答「空在哪」：库/别人/人类/世界）＋falsifiable=true/failureCondition/usedByOutsider=true。缺了就 blocked，不进下一步。",
+          "可选。正在过闸的卡/件。机器用它跑自动筛：校验要 source（文件:行号）/branch/canJudge；融入要 branch；入库要 judged=true（控卡位判过）；创造要 fourLayer（四层各答「空在哪」：库/别人/人类/世界）＋falsifiable=true/failureCondition/usedByOutsider=true（或 selfTested=true）；0.7.2 开关 intakeGate 打开时创造还要 dedup（查重）＋practice（实践）两门入库证据。缺了就 blocked，不进下一步。",
       },
       root: ROOT_PARAM,
     },
@@ -777,6 +820,7 @@ function buildRunTool() {
         note: args && args.note ? String(args.note) : "",
         who: args && args.who ? String(args.who) : "",
         card: args && args.card && typeof args.card === "object" ? args.card : {},
+        intakeGate: readConfiguredSettings().intakeGate === true,
       });
     },
   });
@@ -1216,15 +1260,15 @@ const PROMPT = [
   "",
   "- 骨 `xcj_init`：给一个空目录立最小树（入口含定义与十九工具表/动作层六页正文/骨-类目表/边表/卡格式/流水线状态/卡种表/图书馆总纲/管理员/研究员/分区表/借书账/卡包/文科/理科/三本空账（样本/取用/产出））。其他用户立自己的库先跑它。",
   "- 查 `xcj_lookup`：报「有没有、第几件、哪一行」，带扫描统计；报零必须带统计。",
-  "- 递 `xcj_hand`：把一条判断候选做成「候选卡」（判据/卡种/出处/枝位/三问），不写盘，交给控卡位判。卡有种类（规：单一 形卡/概念卡/法卡/判据卡；复合 书卡/章卡/场卡/事件卡/人物卡/……/世界卡；用途 样卡），用 kind 标，不填记（未标）。",
-  "- 收 `xcj_take`：控卡位判完（放/改/弃），机器把判断原样收下——放或改写卡+样本账；弃记取用账。卡头带卡种（kind）。",
+  "- 递 `xcj_hand`：把一条判断候选做成「候选卡」（判据/卡种/出处/枝位/三问），并带上入库双门证据——`dedup`（门一·查重：query 查询词、inside{files,hits} 库内统计、outside{ok,total,hits} 库外统计、relation 与旧卡关系 重复/部分重叠/新；零命中也要带统计）＋`practice`（门二·实践：type=real 真实任务 who/when/result，或 type=experiment 可复现实验 command/script/readings；别的模型说好不算实践）。不写盘，交给控卡位判。卡有种类（规：单一 形卡/概念卡/法卡/判据卡；复合 书卡/章卡/场卡/事件卡/人物卡/……/世界卡；用途 样卡），用 kind 标，不填记（未标）。",
+  "- 收 `xcj_take`：控卡位判完（放/改/弃），机器把判断原样收下——放或改先查入库双门（`dedup`＋`practice`）：齐→写卡+样本账；缺门或证据不全→不写 15-卡包 正式层，只写 `15-卡包/00-待验区/` 并记 `00-待验账.tsv`；弃记取用账。卡头带卡种（kind）。开关 `intakeGate` 本机开，关＝不拦。",
   "- 记 `xcj_ledger`：单独记账（样本账／取用账／产出账三本），只追加，写前留底，表头不符就拒。产出账是 md 表，收窗用它记产出，不靠人抄交接条。",
-  "- 检 `xcj_doctor`：门类 00- 数（入口/骨/卡格式）／入口唯一／各层 md 数／样本账文件在不在／卡包成长计数。",
+  "- 检 `xcj_doctor`：门类 00- 数（入口/骨/卡格式）／入口唯一／各层 md 数／样本账文件在不在／待验区件数与缺门原因／卡包成长计数（待验区不计入正式卡包）。",
   "- 连边 `xcj_link`：把「源｜目标｜为什么连｜哪次走过」写进 00-边表.tsv 一行。只追加，不判这条边该不该连——连谁、为什么，由控卡位给。",
   "- 借书 `xcj_borrow`：外来料进馆三档——借＝只留指针（来源＋题名，不搬字）；抄＝摘句成笔记（带出处，落 30-文科/31-理科）；复印＝原文搬进库（area/_原文/）。三档都记 00-借书账.tsv，写前留底。",
   "- 巡查 `xcj_patrol`：管理员只读巡查——近 N 天动过却不在 目录页/产出账/词表/账/边表 里的角落新件，以及没挂目录页的目录；只报不改。",
   "- 长大 `xcj_grow`：递归数 15-卡包 各组，按卡种前缀认卡（00-/README/_ 不算），按规模分档（零散/单组/该规整，规模线默认 10，可传 min）；只报不改，怎么切由控卡位判。3 不是规矩。",
-  "- 循环 `xcj_run`：推进流水线八步，每步报「机器做什么／控卡位判什么／下一步调哪个工具」；维护之后自动回立网，成环。创造这一步的自动闸要 `fourLayer`（四层各答「空在哪」：库/别人/人类/世界）＋三条验收齐才放行（v3＝没参与的人用过 或 自己实验验证，二选一）。",
+  "- 循环 `xcj_run`：推进流水线八步，每步报「机器做什么／控卡位判什么／下一步调哪个工具」；维护之后自动回立网，成环。创造这一步的自动闸要 `fourLayer`（四层各答「空在哪」：库/别人/人类/世界）＋三条验收齐（v3＝没参与的人用过 或 自己实验验证，二选一）＋开关 `intakeGate` 打开时的入库双门（`dedup` 查重＋`practice` 实践）才放行。",
   "- 闸 `xcj_gate`：动手前七问（①先想 ②归页 ③定性 ④对表 ⑤判据 ⑥落点 ⑦复述，可加 ⑧记账）逐项答、机器查每项有没有答，输出一行「闸：」。小事用 `mode=small`（只要①②⑥），紧急用 `mode=urgent`（只要①⑥）。",
   "- 成法 `xcj_move`：创造后半段（剥→验→移→连）。剥要一句剥完的；验要「换域用」＋「至少一处不能用」；移要搬四步（新家写全/旧家留针/单向改/补入口）；连要六面（上属/下属/左邻/右邻/前身/后身）。机器只查格填没填，走完五步才算「法」。",
   "- 登记 `xcj_level`：五级登记（形→件→卡→节→枝）。报「现在在第几级、升下一级还缺什么」——形要形句＋n≥2；件要一句＋出处；卡要八格齐＋升格线（格3 按 kind 的格表填够 3 格且首格有字＋②具名答案；形卡旧法 shape+gridCount）；节要同类卡满 3；枝要满 3 节。机器只查格和数，不判内容。",
@@ -1301,6 +1345,7 @@ function readJsonBody(req, limit = 16384) {
 
 export function apply(ctx, config) {
   readConfiguredRoot = () => readLibraryRoot(config);
+  readConfiguredSettings = () => readXcjConfig(config);
   // 工具注册：直接使用注入的 ctx.tools。
   // 依据：dsh-soul-md/index.js:711 与 dsh-guizang-design/lib/index.js:124 都是直接
   // ctx.tools.register(...) 并在宿主里工作；唯一 inject 包 tools 的 free-search 外面还套了 localizedEffect。

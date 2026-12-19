@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { appendRow, nowStamp, sanitizeField, todayDate } from "./ledger.js";
+import { checkIntake, describeIntake } from "./intake.js";
 
 const MAX_SENTENCE = 300;
 
@@ -83,6 +84,7 @@ export function formatHand(fields = {}) {
     `- 候选枝位：${fields.branch || "（未给）"}`,
     `- 三问：能被判错＝${fields.v1 || "（未答）"}；失效条件＝${fields.v2 || "（未答）"}；没参与的人用一次＝${fields.v3 || "（未答）"}`,
   ];
+  lines.push(...describeIntake(fields));
   if (fields.notes) lines.push(`- 备注：${fields.notes}`);
   lines.push("", "> 这不是卡，是递给控卡位的料。放/改/弃由控卡位定，机器不判。");
   return lines.join("\n");
@@ -92,7 +94,21 @@ function cardName() {
   return `卡-${nowStamp()}.md`;
 }
 
-export function writeTake(root, fields = {}) {
+function pendingName() {
+  return `待验-${nowStamp()}.md`;
+}
+
+function uniqueName(dirAbs, wanted) {
+  let name = wanted;
+  if (!fs.existsSync(path.join(dirAbs, name))) return name;
+  const ext = path.extname(wanted);
+  const stem = ext ? wanted.slice(0, -ext.length) : wanted;
+  let i = 2;
+  while (fs.existsSync(path.join(dirAbs, `${stem}-${i}${ext}`))) i += 1;
+  return `${stem}-${i}${ext}`;
+}
+
+export function writeTake(root, fields = {}, options = {}) {
   const verdict = String(fields.verdict || "").trim();
   if (!["放", "改", "弃"].includes(verdict)) throw new Error("xcj_take: verdict 只能是 放／改／弃。");
   const sentence = String(fields.sentence || "").trim();
@@ -113,10 +129,58 @@ export function writeTake(root, fields = {}) {
     return { verdict, written: false, file: "", rel: "", bytes: 0, row: row.row, backup: row.backup };
   }
 
+  const intakeGate =
+    options === true ? true : Boolean(options && typeof options === "object" && options.intakeGate === true);
+  const intake = checkIntake(fields);
+
+  // 0.7.2 · RSI 入库双门（0.7.1a）：放／改 缺门或证据不全 → 只进待验区，不进 15-卡包 正式层。
+  if (intakeGate && !intake.ok) {
+    const pendingRel = "15-卡包/00-待验区";
+    const pendingAbs = path.join(root, pendingRel);
+    fs.mkdirSync(pendingAbs, { recursive: true });
+    const wanted = String(fields.file || "").trim() || pendingName();
+    const fileName = fields.file ? String(fields.file).trim() : uniqueName(pendingAbs, wanted);
+    const abs = path.join(pendingAbs, fileName);
+    const body =
+      formatHand(fields).replace(/^# 候选卡（未判）/, "# 待验卡（未入库）") +
+      `\n- 判：${verdict}（谁：${judge}${fields.reason ? `；理由：${fields.reason}` : ""}）\n` +
+      `- 待验原因：${intake.missing.join("、")}\n` +
+      `- 状态：待验（未进 15-卡包 正式层；补齐入库双门后重新递、收）\n`;
+    fs.writeFileSync(abs, body, "utf8");
+    const rel = path.relative(root, abs).replace(/\\/g, "/");
+    const pendingRow = appendTsv(
+      root,
+      "15-卡包/00-待验区/00-待验账.tsv",
+      ["日期", "谁判", "判", "判据", "枝位", "缺门", "文件"],
+      {
+        日期: todayDate(),
+        谁判: judge,
+        判: verdict,
+        判据: sentence.slice(0, 200),
+        枝位: String(fields.branch || "").slice(0, 200) || "（未给）",
+        缺门: intake.missing.join("、"),
+        文件: rel,
+      },
+      { required: ["谁判", "判据", "缺门", "文件"] }
+    );
+    return {
+      verdict,
+      written: false,
+      pending: true,
+      file: abs,
+      rel,
+      bytes: fs.statSync(abs).size,
+      missing: intake.missing,
+      pendingRow: pendingRow.row,
+      pendingFile: pendingRow.rel,
+      backup: pendingRow.backup,
+    };
+  }
+
   const dirRel = String(fields.dir || "15-卡包/01-跨书卡").replace(/\\/g, "/");
   const dirAbs = path.join(root, dirRel);
   fs.mkdirSync(dirAbs, { recursive: true });
-  const fileName = String(fields.file || "").trim() || cardName();
+  const fileName = String(fields.file || "").trim() || uniqueName(dirAbs, cardName());
   const abs = path.join(dirAbs, fileName);
   const body =
     formatHand(fields).replace(/^# 候选卡（未判）/, "# 卡") +
@@ -152,6 +216,7 @@ export function writeTake(root, fields = {}) {
   return {
     verdict,
     written: true,
+    pending: false,
     file: abs,
     rel,
     bytes: fs.statSync(abs).size,
@@ -159,5 +224,6 @@ export function writeTake(root, fields = {}) {
     backup: sampleRow.backup,
     absorb: absorb.row,
     absorbFile: absorb.rel,
+    missing: [],
   };
 }
