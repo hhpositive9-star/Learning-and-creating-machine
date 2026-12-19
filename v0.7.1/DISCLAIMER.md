@@ -1,4 +1,4 @@
-# 学创机（XCJ · dsh-xcj）· Learning and Creating machine
+# 学创机（XCJ · dsh-xcj）· Learning and Creation machine
 
 ## 使用风险与安全使用声明
 
