@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Xuechuangji (XCJ) · Learning and Creation machine",
-    "description": "A DSH bundle that turns the learning-and-creation pipeline into nineteen callable tools: init, lookup, hand, take, ledger, doctor, link, borrow, patrol, grow, run, gate, move, level, up, two, check4, orphan, decay. Machines handle facts; judgment stays with the controller. check4 searches multiple public sources in parallel. Two switches on the bundle page (net each tool turn / link in the same turn, both off by default) now control both the injected prompt rules and a plugin-level tool guard. The panel also shows the author identity stamp, watermark and SHA-256 checksum (Bilibili name 想出的昵称全存在 · UID 2111268152).",
+    "title": "Xuechuangji (XCJ) · Learning and Creating machine",
+    "description": "A DSH bundle that turns the learning-and-creating pipeline into nineteen callable tools: init, lookup, hand, take, ledger, doctor, link, borrow, patrol, grow, run, gate, move, level, up, two, check4, orphan, decay. Machines handle facts; judgment stays with the controller. check4 searches multiple public sources in parallel. Two switches on the bundle page (net each tool turn / link in the same turn, both off by default) now control both the injected prompt rules and a plugin-level tool guard. The panel also shows the author identity stamp, watermark and SHA-256 checksum (Bilibili name 想出的昵称全存在 · UID 2111268152).",
     "detail": "README.md"
   }
 }

@@ -220,7 +220,7 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { style: { marginTop: "6px", fontSize: "11px", opacity: 0.65 } },
-          "学创机（XCJ）· Learning and Creation machine v" +
+          "学创机（XCJ）· Learning and Creating machine v" +
             (id.version || "—") +
             " · B站 · " +
             (a.name || AUTHOR_NAME) +
