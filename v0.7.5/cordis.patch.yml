@@ -1,0 +1,6 @@
+# dsh-xcj — bundle patch layer
+#
+# 把本包声明成 cordis loader 的一个条目；上层 cordis.patch.yml 再按 id 覆盖 config。
+- insert:
+    - id: xcj
+      name: 'dsh-xcj'
