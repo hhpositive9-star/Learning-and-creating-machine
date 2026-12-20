@@ -8,7 +8,8 @@
 - `xcj_lookup` 新增可选参数 `mode=hybrid`：字面 + 别名扩展（`00-检索别名.tsv`）+ 规范页轻加权；索引缺失/损坏/带 `roots` 时自动回退字面。
 - 新增配置项 `lookupMode`（`literal`｜`hybrid`，默认 `literal`）。
 - 旧副本 `90-底/历史`、评测卷 `00-评测-记忆检索-*` 不进索引；索引可删可重建。
-- 二十题 Top5：字面 9/20 → hybrid 20/20；测试 **337 过 / 0 败**；19 个工具不变。
+- 二十题 Top5：字面 9/20 → hybrid 20/20；测试 **339 过 / 0 败**；19 个工具不变。
+- 2026-12-20 21:43 热修补丁：DSH 0.3.0-rc.4 自带的 schemastery 3.20.1 没有 `z.enum`，`lookupMode` 从 `z.enum(["literal","hybrid"])` 改为 `z.union([z.const("literal"), z.const("hybrid")])`；新增两条 Config 回归用例；重启后插件恢复加载，`xcj_doctor` 绿、`xcj_lookup mode=hybrid` 可用。
 
 ## 0.7.4（2026-12-20）· RSI 自改闸（0.7.1b）
 - 新增第五个开关 `selfGate`（默认关）、`lib/selfguard.js`、`scripts/self-apply.mjs`。

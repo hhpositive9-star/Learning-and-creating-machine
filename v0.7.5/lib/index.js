@@ -70,7 +70,7 @@ export const Config = z.object({
   intakeGate: z.boolean().default(false).volatile(),
   methodGate: z.boolean().default(false).volatile(),
   selfGate: z.boolean().default(false).volatile(),
-  lookupMode: z.enum(["literal", "hybrid"]).default("literal"),
+  lookupMode: z.union([z.const("literal"), z.const("hybrid")]).default("literal"),
   root: z.string().default(""),
 });
 // 默认库根目录解析顺序：显式 root 参数 > XCJ_ROOT 环境变量 > 插件配置 root > 当前工作目录。

@@ -1908,6 +1908,17 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   check("searchindex：坏索引返回 ok:false 可回退", h5.ok === false && typeof h5.reason === "string");
 }
 
+// 0.7.5 热修回归：宿主 schemastery 没有 z.enum，真实加载报过 “z.enum is not a function”
+{
+  const rootDir = dirname(fileURLToPath(import.meta.url));
+  const indexSrc = readFileSync(join(rootDir, "lib", "index.js"), "utf8");
+  check("Config：lib/index.js 不调用 schemastery 没有的 z.enum", !/\bz\.enum\s*\(/.test(indexSrc));
+  check(
+    "Config：lookupMode 用 z.union([z.const(literal), z.const(hybrid)]) 且默认 literal",
+    /lookupMode:\s*z\.union\(\[z\.const\("literal"\),\s*z\.const\("hybrid"\)\]\)\.default\("literal"\)/.test(indexSrc)
+  );
+}
+
 console.log(`\n结果：${pass} 过 / ${fail} 败`);
 if (process.env.XCJ_TEST_KEEP !== "1") {
   for (const d of tmpDirs) {
