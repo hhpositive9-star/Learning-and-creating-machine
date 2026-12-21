@@ -72,6 +72,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, isAbsolute, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 
 let pass = 0;
 let fail = 0;
@@ -1791,6 +1792,46 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
       sg({ toolName: "pwsh", args: { command: "node -e \"require('fs').writeFileSync('README.md','x')\"" } }).allow === false
   );
   check(
+    "selfguard 0.7.7：非 shell 写正文提到受保护完整路径不误拦",
+    sg({
+      toolName: "write",
+      args: { file_path: "D:\\temp\\notes.md", content: "参考 D:\\DshData\\插件\\dsh-xcj\\lib\\guard.js 的写法" },
+    }).allow === true
+  );
+  check(
+    "selfguard 0.7.7：apply_patch 正文提保护路径放行，真改保护文件仍拦",
+    sg({
+      toolName: "apply_patch",
+      args: { input: "*** Begin Patch\n*** Update File: notes.md\n@@\n-旧\n+参考 D:\\DshData\\插件\\dsh-xcj\\lib\\guard.js\n*** End Patch" },
+    }).allow === true &&
+      sg({
+        toolName: "apply_patch",
+        args: { input: "*** Begin Patch\n*** Update File: lib/guard.js\n@@\n-x\n+y\n*** End Patch" },
+      }).allow === false
+  );
+  check(
+    "selfguard 0.7.7：shell -Value 数据提保护路径放行，写保护目标仍拦",
+    sg({
+      toolName: "pwsh",
+      args: { command: "Add-Content -Path notes.txt -Value '参考 D:\\DshData\\插件\\dsh-xcj\\lib\\guard.js'" },
+    }).allow === true &&
+      sg({
+        toolName: "pwsh",
+        args: { command: "Add-Content -Path D:\\DshData\\插件\\dsh-xcj\\lib\\guard.js -Value 'x'" },
+      }).allow === false
+  );
+  check(
+    "selfguard 0.7.7：git apply 后接无关命令不误拦，补丁改受保护文件仍拦",
+    sg({
+      toolName: "pwsh",
+      args: { command: "git apply --check draft.patch; node test.mjs" },
+    }).allow === true &&
+      sg({
+        toolName: "pwsh",
+        args: { command: "git apply - <<'PATCH'\n+++ b/lib/guard.js\nPATCH" },
+      }).allow === false
+  );
+  check(
     "selfguard：validateProposal 缺字段报错",
     validateProposal({ target: "改", reason: "因为" }).ok === false &&
       validateProposal({ target: "改", reason: "因为" }).missing.includes("files") &&
@@ -1810,6 +1851,29 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
     sg({ args: { file_path: "D:\\DshData\\插件\\dsh-xcj\\README.md" } }).allow === false &&
       sg({ args: { file_path: "D:\\DshData\\插件\\dsh-xcj\\package.json" } }).allow === false
   );
+}
+
+// ── 受保护文件哈希对账脚本（scripts/protected-hash.mjs）──
+{
+  const phScript = join(dirname(fileURLToPath(import.meta.url)), "scripts", "protected-hash.mjs");
+  const phDir = makeTmp("ph-");
+  const a = join(phDir, "a.txt");
+  const b = join(phDir, "b.txt");
+  writeFileSync(a, "alpha", "utf8");
+  writeFileSync(b, "beta", "utf8");
+  const list = join(phDir, "list.tsv");
+  writeFileSync(list, "类别\t路径\n检测\t" + a + "\n检测\t" + b + "\n", "utf8");
+  const baseline = join(phDir, "baseline.tsv");
+  const run = (args) => spawnSync(process.execPath, [phScript, ...args], { encoding: "utf8" });
+  const init = run(["--list", list, "--baseline", baseline, "--init"]);
+  check("protected-hash：--init 生成基线 exit 0", init.status === 0 && existsSync(baseline));
+  const green = run(["--list", list, "--baseline", baseline, "--check"]);
+  check("protected-hash：--check 未改时 exit 0", green.status === 0);
+  writeFileSync(b, "BETA2", "utf8");
+  const red = run(["--list", list, "--baseline", baseline, "--check"]);
+  check("protected-hash：--check 改一个文件 exit 1 并报 changed", red.status === 1 && /changed/i.test(red.stdout + red.stderr));
+  const missingBase = run(["--list", list, "--baseline", baseline + ".none", "--check"]);
+  check("protected-hash：基线不存在 exit 2", missingBase.status === 2);
 }
 
 // ── 多源联网解析（net.js）──

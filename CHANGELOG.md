@@ -1,7 +1,15 @@
 # 学创机（XCJ · dsh-xcj）版本变化
 
 > 给从 Gitee / GitHub 第一次进来的人看：每个版本做了什么、加了什么功能。
-> 仓库根目录就是当前可安装插件（2026-12-21 起）；`v0.7.1/` ~ `v0.7.6/` 是历史代码快照，详细发布说明在 `发布说明/`。商店条目固定指向仓库根，以后升版本不用改条目。
+> 仓库根目录就是当前可安装插件（2026-12-21 起）；`v0.7.1/` ~ `v0.7.7/` 是历史代码快照，详细发布说明在 `发布说明/`。商店条目固定指向仓库根，以后升版本不用改条目。
+
+## 0.7.7（2026-12-21）· 自改闸只认写入目标 + 受保护文件哈希对账
+- 自改闸收窄为只看本次调用要写的目标：`write`/`edit` 只看 `file_path`/`path` 等目标字段；`apply_patch` 只看 `*** Update/Add/Delete File:`、`*** Move to:`、`+++ b/` 补丁头；shell 的 `Set-Content`/`Add-Content`/`Out-File` 只看 `-Path`/`-LiteralPath` 或位置目标（遇 `-Value`/`-InputObject` 停，`-Encoding` 跳过其值）；`git apply` 只看 `+++` 补丁头与补丁参数。
+- 正文／备注／`-Value` 里提到受保护完整路径不再误拦；`git apply --check ...; node test.mjs` 不再被当写 test.mjs。取不到目标字段且有写信号时退回全文保守扫描；真写受保护文件仍返回 `PROTECTED_WRITE`。
+- 新增 `scripts/protected-hash.mjs`：`--init [--force]` 读 `00-RSI-受保护文件清单.tsv` 写 `00-RSI-受保护文件基线.tsv`（路径/sha256/字节/登记时间，写前留 .bak）；`--check` 对账报 CHANGED/MISSING/NEW/STALE 与统计，退出 0/1/2，`--expected-baseline-hash` 可锚定基线本身。
+- 本机已建基线：25 个受保护文件，基线 sha256 `3a4ba03aa2736ea2cda17499ded68cbb329446dc6d4f0dba8c4ff1044173e8e2`；`--check` 一致。
+- 应用自改提案 `00-自改提案/0.7.7-selfgate-target-hash-20261221`（用户 m12395 批准）。变更文件：`lib/selfguard.js`、`scripts/protected-hash.mjs`（新增）、`test.mjs`、`package.json`、`README.md`。
+- 工具仍 19 个，面板 5 个开关不变；测试 **361 过 / 0 败**。
 
 ## 0.7.6（2026-12-21）· 硬闸熔断与自改闸误报修复
 - 2026-12-21 仓库结构调整：当前可安装插件（package.json／lib／scripts／locale／test.mjs 等）提升到仓库根目录；旧快照保留为历史存档；从 GitHub/Gitee 直接装仓库根或在插件商店装即可。
