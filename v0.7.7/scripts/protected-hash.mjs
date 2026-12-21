@@ -7,6 +7,8 @@
 // 默认清单：<库根>/00-RSI-受保护文件清单.tsv（库根可用 --root 或 XCJ_ROOT 指）
 // 默认基线：清单同目录的 00-RSI-受保护文件基线.tsv
 // 默认插件根：本脚本上一级（插件安装目录）；内置保护 10 个文件由 lib/selfguard.js 的同一份名单提供。
+// 基线文件若列进受保护清单，脚本会跳过它的自身对账（基线不能哈希自己）；
+// 基线完整性用 --expected-baseline-hash 的外层锚或仓库历史校验。
 // 口径：普通文件全量 sha256；schedule.json 只哈希任务配置（record 全字段 + target），
 //       不算宿主运行态（lastDelivery / deliveryHistory / involvedSessionIds / updatedAt / status），
 //       所以定时窗跑完不会误红，改 prompt / rrule / target 仍会红。
@@ -116,11 +118,12 @@ function fail(code, msg, payload) {
 if (!fs.existsSync(listPath)) fail(2, `受保护清单不存在：${listPath}`, { ok: false, code: "LIST_MISSING", listPath });
 const listEntries = parseProtectedTsv(fs.readFileSync(listPath, "utf8"));
 const builtinEntries = builtinProtectedPaths(pluginRoot);
+const baselineKey = keyOf(path.resolve(baselinePath));
 const seen = new Set();
 const entries = [];
 for (const p of [...builtinEntries, ...listEntries]) {
   const k = keyOf(p);
-  if (!k || seen.has(k)) continue;
+  if (!k || seen.has(k) || k === baselineKey) continue;
   seen.add(k);
   entries.push(p);
 }
@@ -148,7 +151,7 @@ if (opts.init) {
   fs.writeFileSync(baselinePath, lines.join("\n") + "\n", "utf8");
   const out = { ok: true, action: "init", baselinePath, count: entries.length, builtinCount: builtinEntries.length, baselineSha256: sha256(fs.readFileSync(baselinePath)) };
   if (opts.json) console.log(JSON.stringify(out));
-  else console.log(`OK 基线已写：${entries.length} 个受保护文件（内置 ${builtinEntries.length} + 清单 ${listEntries.length}，去重后）→ ${baselinePath}（基线 sha256 ${out.baselineSha256}）`);
+  else console.log(`OK 基线已写：${entries.length} 个受保护文件（内置 ${builtinEntries.length} + 清单 ${listEntries.length}，去重并剔除基线自身后）→ ${baselinePath}（基线 sha256 ${out.baselineSha256}）`);
   process.exit(0);
 }
 
@@ -187,7 +190,7 @@ const payload = {
 if (opts.json) {
   console.log(JSON.stringify(payload));
 } else {
-  console.log(`受保护文件哈希对账：清单 ${entries.length} 个（内置 ${builtinEntries.length} + 库清单 ${listEntries.length}，去重后；其中稳定字段口径 ${stableCount} 个），一致 ${okList.length}，changed ${changed.length}，missing ${missing.length}，new ${added.length}，stale ${stale.length}`);
+  console.log(`受保护文件哈希对账：清单 ${entries.length} 个（内置 ${builtinEntries.length} + 库清单 ${listEntries.length}，去重并剔除基线自身后；其中稳定字段口径 ${stableCount} 个），一致 ${okList.length}，changed ${changed.length}，missing ${missing.length}，new ${added.length}，stale ${stale.length}`);
   for (const x of changed) console.log(`  CHANGED ${x.path}\n    expected ${x.expected}\n    actual   ${x.actual}${x.mode && x.mode !== "full" ? `\n    口径     ${x.mode}（schedule.json 只算 record/target）` : ""}`);
   for (const x of missing) console.log(`  MISSING ${x.path}`);
   for (const x of added) console.log(`  NEW     ${x.path}（清单有、基线没有）`);

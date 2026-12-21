@@ -1937,6 +1937,20 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   writeFileSync(schedFile, JSON.stringify(schedObj), "utf8");
   const sPrompt = run(["--list", schedList, "--baseline", schedBase, "--check"]);
   check("protected-hash 0.7.7.1：schedule.json 改 prompt 仍抓到 changed（exit 1）", sPrompt.status === 1 && /changed/i.test(sPrompt.stdout + sPrompt.stderr));
+
+  // 0.7.7.2：基线文件本身列进受保护清单时不报 NEW（脚本剔除基线自身，不自哈希）
+  const selfDir = makeTmp("ph-self-");
+  const selfA = join(selfDir, "a.txt");
+  const selfList = join(selfDir, "list.tsv");
+  const selfBase = join(selfDir, "00-RSI-受保护文件基线.tsv");
+  writeFileSync(selfA, "alpha", "utf8");
+  writeFileSync(selfList, "类别\t路径\n检测\t" + selfA + "\nRSI 基线\t" + selfBase + "\n", "utf8");
+  const selfInit = run(["--list", selfList, "--baseline", selfBase, "--init"]);
+  const selfCheck = run(["--list", selfList, "--baseline", selfBase, "--check"]);
+  check(
+    "protected-hash 0.7.7.2：基线文件列进清单不报 NEW（剔除基线自身）",
+    selfInit.status === 0 && selfCheck.status === 0 && /new 0/.test(selfCheck.stdout)
+  );
 }
 
 // ── 多源联网解析（net.js）──

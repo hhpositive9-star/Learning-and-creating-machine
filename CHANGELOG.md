@@ -3,6 +3,14 @@
 > 给从 Gitee / GitHub 第一次进来的人看：每个版本做了什么、加了什么功能。
 > 仓库根目录就是当前可安装插件（2026-12-21 起）；`v0.7.1/` ~ `v0.7.7/` 是历史代码快照，详细发布说明在 `发布说明/`。商店条目固定指向仓库根，以后升版本不用改条目。
 
+## 0.7.7.2（2026-12-21）· 基线入保护清单 + 跳过自身对账 + 插件仓目录字段
+- `00-RSI-受保护文件清单.tsv` 增加基线文件 `00-RSI-受保护文件基线.tsv`（受保护文件哈希基线自身；防止智能体自改基线掩盖受保护文件改动）。
+- `scripts/protected-hash.mjs` 对账时跳过基线自身（不能哈希自己；基线完整性靠 `--expected-baseline-hash` 外层锚或仓库历史验证），并新增回归测试：清单里写有基线时 `--init`/`--check` 均正常、`new 0`。
+- 插件仓 `package.json` 的 `repository.directory` 从 `v0.7.6` 改正为 `v0.7.7`；根目录安装包仍不带 `directory`。
+- 本机基线重建为 28 个，sha256 `1e87f6404f64a7d168de011e58287c7cdd115308c2c4c3b8f7d37cf79147de18`；`--check` 一致 28 / 0 差异。测试 **369 过 / 0 败**；包内版本号仍 0.7.7（热修不改 package 版本）。
+- 用户 m12890 批准的提案：`00-自改提案/0.7.7.2-baseline-list-pkgdir-20261221` 与 `0.7.7.2-baseline-to-rsi-list-20261221`。
+- 已知边界：`schedule.json` 的 `record.scheduledAt` 是运行态字段，会随后续排期推进；若在定时任务跑过之后对账，仍可能报 CHANGED（待下一版从稳定口径排除）。
+
 ## 0.7.7.1（2026-12-21）· 自改闸热修：流合并 + 内置保护 + 基线稳定口径
 - 修 shell 流合并误拦：`lib/selfguard.js` 的 `shellWriteTargetText` 与 `evaluateSelfGate` 先从 shell 文本剥掉 `2>&1`/`1>&2` 等流合并符再提取写目标；`node test.mjs 2>&1` 不再被当成写 test.mjs，真重定向/真写受保护文件仍拦。
 - 内置受保护名单并进哈希对账：`lib/selfguard.js` 导出 `BUILTIN_PROTECTED_RELS`（package.json、cordis.patch.yml、test.mjs、README.md、lib/guard.js、lib/selfguard.js、lib/settings.js、lib/index.js、lib/client.js、lib/identity.js），运行期自改闸与 `scripts/protected-hash.mjs` 共用一份；对账自动并入内置 10 项 + 库 `00-RSI-受保护文件清单.tsv`（去重后本机 28 个），不需要改受保护清单。
