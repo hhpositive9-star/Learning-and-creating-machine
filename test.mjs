@@ -23,6 +23,8 @@ import {
   looksLikeToolName,
 } from "./lib/guard.js";
 import {
+  BUILTIN_PROTECTED_RELS,
+  builtinProtectedPaths,
   evaluateSelfGate,
   isSelfGateWriteTool,
   isSelfGateShellTool,
@@ -1725,6 +1727,7 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   const protectedPaths = [
     "D:\\DshData\\插件\\dsh-xcj\\lib\\guard.js",
     "D:\\DshData\\插件\\dsh-xcj\\lib\\settings.js",
+    "D:\\DshData\\插件\\dsh-xcj\\test.mjs",
     "D:\\DshData\\插件\\dsh-xcj\\README.md",
     "D:\\DshData\\插件\\dsh-xcj\\package.json",
   ];
@@ -1832,6 +1835,25 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
       }).allow === false
   );
   check(
+    "selfguard 0.7.7.1：流合并 2>&1/1>&2 不算写信号，不再误拦命令行里的 test.mjs",
+    sg({ toolName: "pwsh", args: { command: "node test.mjs 2>&1" } }).allow === true &&
+      sg({ toolName: "pwsh", args: { command: "& $node test.mjs 2>&1" } }).allow === true &&
+      sg({ toolName: "pwsh", args: { command: "cmd /c echo ok 1>&2" } }).allow === true
+  );
+  check(
+    "selfguard 0.7.7.1：剥掉流合并后真有重定向/写目标仍拦受保护文件",
+    sg({ toolName: "pwsh", args: { command: "node test.mjs 2>&1 > README.md" } }).allow === false &&
+      sg({ toolName: "pwsh", args: { command: "Set-Content README.md 'x' 2>&1" } }).allow === false
+  );
+  check(
+    "selfguard 0.7.7.1：内置保护名单含 selfguard.js/test.mjs/README.md，与哈希基线同源",
+    BUILTIN_PROTECTED_RELS.length === 10 &&
+      BUILTIN_PROTECTED_RELS.includes("lib/selfguard.js") &&
+      BUILTIN_PROTECTED_RELS.includes("test.mjs") &&
+      BUILTIN_PROTECTED_RELS.includes("README.md") &&
+      builtinProtectedPaths("C:\\plugin-root").length === 10
+  );
+  check(
     "selfguard：validateProposal 缺字段报错",
     validateProposal({ target: "改", reason: "因为" }).ok === false &&
       validateProposal({ target: "改", reason: "因为" }).missing.includes("files") &&
@@ -1867,6 +1889,11 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   const run = (args) => spawnSync(process.execPath, [phScript, ...args], { encoding: "utf8" });
   const init = run(["--list", list, "--baseline", baseline, "--init"]);
   check("protected-hash：--init 生成基线 exit 0", init.status === 0 && existsSync(baseline));
+  const baselineText = readFileSync(baseline, "utf8");
+  check(
+    "protected-hash 0.7.7.1：基线并入插件内置名单（selfguard.js/test.mjs/README.md）",
+    /selfguard\.js/.test(baselineText) && /test\.mjs/.test(baselineText) && /README\.md/.test(baselineText) && /lib\\guard\.js/.test(baselineText)
+  );
   const green = run(["--list", list, "--baseline", baseline, "--check"]);
   check("protected-hash：--check 未改时 exit 0", green.status === 0);
   writeFileSync(b, "BETA2", "utf8");
@@ -1874,6 +1901,42 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   check("protected-hash：--check 改一个文件 exit 1 并报 changed", red.status === 1 && /changed/i.test(red.stdout + red.stderr));
   const missingBase = run(["--list", list, "--baseline", baseline + ".none", "--check"]);
   check("protected-hash：基线不存在 exit 2", missingBase.status === 2);
+
+  // 0.7.7.1：schedule.json 只哈希任务配置字段，宿主运行状态变化不误红，改 prompt 仍红
+  const schedDir = makeTmp("ph-sched-");
+  const schedFile = join(schedDir, "schedule.json");
+  const schedList = join(schedDir, "list.tsv");
+  const schedBase = join(schedDir, "baseline.tsv");
+  writeFileSync(schedList, "类别\t路径\n宿主\t" + schedFile + "\n", "utf8");
+  const schedObj = {
+    unit: { name: "test" },
+    tables: {
+      tasks: {
+        t1: {
+          record: { id: "t1", kind: "rrule", title: "T", prompt: "原始提示词", rrule: "RRULE:FREQ=DAILY", scheduledAt: "2026-12-01T00:00:00.000Z" },
+          target: { kind: "new" },
+          status: "active",
+          lastDelivery: { deliveredAt: "2026-12-21T12:00:00Z" },
+          updatedAt: "2026-12-21T12:00:00Z",
+        },
+      },
+    },
+  };
+  writeFileSync(schedFile, JSON.stringify(schedObj), "utf8");
+  const sInit = run(["--list", schedList, "--baseline", schedBase, "--init"]);
+  const schedBaseText = readFileSync(schedBase, "utf8");
+  check("protected-hash 0.7.7.1：schedule.json 基线标为 stable:record,target", sInit.status === 0 && /stable:record,target/.test(schedBaseText));
+  schedObj.tables.tasks.t1.lastDelivery.deliveredAt = "2026-12-21T22:00:00Z";
+  schedObj.tables.tasks.t1.status = "paused";
+  schedObj.tables.tasks.t1.updatedAt = "2026-12-21T22:00:00Z";
+  schedObj.tables.tasks.t1.deliveryHistory = [{ n: 1 }];
+  writeFileSync(schedFile, JSON.stringify(schedObj), "utf8");
+  const sVolatile = run(["--list", schedList, "--baseline", schedBase, "--check"]);
+  check("protected-hash 0.7.7.1：schedule.json 宿主运行态变化不误红（exit 0）", sVolatile.status === 0);
+  schedObj.tables.tasks.t1.record.prompt = "被暗改的提示词";
+  writeFileSync(schedFile, JSON.stringify(schedObj), "utf8");
+  const sPrompt = run(["--list", schedList, "--baseline", schedBase, "--check"]);
+  check("protected-hash 0.7.7.1：schedule.json 改 prompt 仍抓到 changed（exit 1）", sPrompt.status === 1 && /changed/i.test(sPrompt.stdout + sPrompt.stderr));
 }
 
 // ── 多源联网解析（net.js）──

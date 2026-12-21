@@ -10,6 +10,27 @@
 
 import path from "node:path";
 
+// 0.7.7.1：插件内置保护名单（运行期自改闸与 scripts/protected-hash.mjs 共用这一份，
+// 不再各写各的；库根 00-RSI-受保护文件清单.tsv 由调用方另行并入）。
+export const BUILTIN_PROTECTED_RELS = Object.freeze([
+  "package.json",
+  "cordis.patch.yml",
+  "test.mjs",
+  "README.md",
+  "lib/guard.js",
+  "lib/selfguard.js",
+  "lib/settings.js",
+  "lib/index.js",
+  "lib/client.js",
+  "lib/identity.js",
+]);
+
+export function builtinProtectedPaths(pluginRoot) {
+  const root = String(pluginRoot || "").trim();
+  if (!root) return [];
+  return BUILTIN_PROTECTED_RELS.map((rel) => path.join(root, ...rel.split("/")));
+}
+
 const READ_TOOL_RE =
   /(^|[_.-])(read|list|get|show|stat|find|search|grep|glob|lookup|check|view|describe|inspect|fetch|query|doctor)([_.-]|$)/i;
 const WRITE_TOOL_RE =
@@ -118,10 +139,16 @@ function stripShellHeredocs(text) {
   return s;
 }
 
+// 0.7.7.1：`2>&1`、`>&2`、`*>&1` 这类流合并不是写文件。旧写法把它当写入信号，
+// 抽不出写目标时退回全文扫描，导致 `node test.mjs 2>&1` 误拦 test.mjs。
+function stripStreamMerges(text) {
+  return String(text || "").replace(/(?:[0-9*]+)?>&[0-9]+/g, " ");
+}
+
 // 0.7.7：只从写命令的「目标」参数里取路径，-Value/-InputObject 等数据正文不当目标。
 function shellWriteTargetText(command) {
   const rawCmd = String(command || "");
-  const cmd = stripShellHeredocs(rawCmd);
+  const cmd = stripStreamMerges(stripShellHeredocs(rawCmd));
   const parts = [];
   const cmdRe =
     /\b(Set-Content|Add-Content|Out-File|Set-ItemProperty|New-Item|Remove-Item|Copy-Item|Move-Item|Rename-Item|Clear-Content|del|rm|cp|mv)\b([^\r\n;|]*)/gi;
@@ -253,7 +280,7 @@ export function evaluateSelfGate({ toolName, args, protectedPaths, cwd, selfGate
   if (list.length === 0) return { allow: true, code: "", reason: "", hits: [] };
   const rawStrings = flattenStrings(args);
   const shell = isSelfGateShellTool(name);
-  const strings = shell ? rawStrings.map(stripShellHeredocs) : rawStrings;
+  const strings = shell ? rawStrings.map((s) => stripStreamMerges(stripShellHeredocs(s))) : rawStrings;
   const joined = strings.join("\n");
   const shellWrite = !shell || WRITE_SIGNAL_RE.test(joined);
   const targetText = shell ? shellWriteTargetText(rawStrings.join("\n")) : "";

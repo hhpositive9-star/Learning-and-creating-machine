@@ -44,7 +44,7 @@ import { upCheck } from "./up.js";
 import { twoCheck } from "./two.js";
 import { check4 } from "./net.js";
 import { createGuardState, evaluateGuard } from "./guard.js";
-import { evaluateSelfGate, parseProtectedTsv } from "./selfguard.js";
+import { BUILTIN_PROTECTED_RELS, evaluateSelfGate, parseProtectedTsv } from "./selfguard.js";
 import { findOrphans, findDecay, writeDecay } from "./maint.js";
 import { writeBorrow } from "./borrow.js";
 import { patrol } from "./patrol.js";
@@ -81,18 +81,7 @@ let readConfiguredLookupMode = () => "literal";
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 function collectProtectedPaths() {
   const out = new Set();
-  for (const rel of [
-    "package.json",
-    "cordis.patch.yml",
-    "test.mjs",
-    "README.md",
-    "lib/guard.js",
-    "lib/selfguard.js",
-    "lib/settings.js",
-    "lib/index.js",
-    "lib/client.js",
-    "lib/identity.js",
-  ]) {
+  for (const rel of BUILTIN_PROTECTED_RELS) {
     out.add(path.join(PLUGIN_ROOT, ...rel.split("/")));
   }
   const libRoot = readConfiguredRoot().trim() || (process.env.XCJ_ROOT ? String(process.env.XCJ_ROOT).trim() : "");

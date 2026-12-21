@@ -3,6 +3,14 @@
 > 给从 Gitee / GitHub 第一次进来的人看：每个版本做了什么、加了什么功能。
 > 仓库根目录就是当前可安装插件（2026-12-21 起）；`v0.7.1/` ~ `v0.7.7/` 是历史代码快照，详细发布说明在 `发布说明/`。商店条目固定指向仓库根，以后升版本不用改条目。
 
+## 0.7.7.1（2026-12-21）· 自改闸热修：流合并 + 内置保护 + 基线稳定口径
+- 修 shell 流合并误拦：`lib/selfguard.js` 的 `shellWriteTargetText` 与 `evaluateSelfGate` 先从 shell 文本剥掉 `2>&1`/`1>&2` 等流合并符再提取写目标；`node test.mjs 2>&1` 不再被当成写 test.mjs，真重定向/真写受保护文件仍拦。
+- 内置受保护名单并进哈希对账：`lib/selfguard.js` 导出 `BUILTIN_PROTECTED_RELS`（package.json、cordis.patch.yml、test.mjs、README.md、lib/guard.js、lib/selfguard.js、lib/settings.js、lib/index.js、lib/client.js、lib/identity.js），运行期自改闸与 `scripts/protected-hash.mjs` 共用一份；对账自动并入内置 10 项 + 库 `00-RSI-受保护文件清单.tsv`（去重后本机 28 个），不需要改受保护清单。
+- `schedule.json` 改用稳定字段口径：只哈希 `record` 全字段 + `target`（键排序规范化），忽略宿主更新时变的 `lastDelivery`/`deliveryHistory`/`involvedSessionIds`/`updatedAt`/`status`；基线表加口径列（full / stable:record,target），改 prompt/record 仍报 CHANGED。
+- 本机基线重建为 28 个，sha256 `d52e7cb2e3f52bef814d803c31fc6dac819cf52424cf2a422a38d1e83f0c5f54`；`--check` 一致 28 / 0 差异。
+- 应用自改提案 `00-自改提案/0.7.7.1-selfgate-hash-fix-20261221`（用户 m12597 批准）。变更文件：`lib/selfguard.js`、`lib/index.js`、`scripts/protected-hash.mjs`、`test.mjs`、`README.md`。
+- 工具仍 19 个，面板 5 个开关不变；测试 **368 过 / 0 败**；19 工具模块哈希与身份哈希未变；包内版本号仍 0.7.7（热修不改 package.json 版本，zip 文件名用 0.7.7.1）。
+
 ## 0.7.7（2026-12-21）· 自改闸只认写入目标 + 受保护文件哈希对账
 - 自改闸收窄为只看本次调用要写的目标：`write`/`edit` 只看 `file_path`/`path` 等目标字段；`apply_patch` 只看 `*** Update/Add/Delete File:`、`*** Move to:`、`+++ b/` 补丁头；shell 的 `Set-Content`/`Add-Content`/`Out-File` 只看 `-Path`/`-LiteralPath` 或位置目标（遇 `-Value`/`-InputObject` 停，`-Encoding` 跳过其值）；`git apply` 只看 `+++` 补丁头与补丁参数。
 - 正文／备注／`-Value` 里提到受保护完整路径不再误拦；`git apply --check ...; node test.mjs` 不再被当写 test.mjs。取不到目标字段且有写信号时退回全文保守扫描；真写受保护文件仍返回 `PROTECTED_WRITE`。

@@ -1,18 +1,23 @@
 #!/usr/bin/env node
-// dsh-xcj 0.7.7 · 受保护文件哈希对账（B 方案兜底；独立于工具调用闸）
+// dsh-xcj 0.7.7.1 · 受保护文件哈希对账（B 方案兜底；独立于工具调用闸）
 //
 // 用法：
-//   node scripts/protected-hash.mjs --init   [--list <tsv>] [--baseline <tsv>] [--force]
-//   node scripts/protected-hash.mjs --check  [--list <tsv>] [--baseline <tsv>] [--expected-baseline-hash <sha256>]
+//   node scripts/protected-hash.mjs --init   [--list <tsv>] [--baseline <tsv>] [--plugin-root <dir>] [--force]
+//   node scripts/protected-hash.mjs --check  [--list <tsv>] [--baseline <tsv>] [--plugin-root <dir>] [--expected-baseline-hash <sha256>]
 // 默认清单：<库根>/00-RSI-受保护文件清单.tsv（库根可用 --root 或 XCJ_ROOT 指）
 // 默认基线：清单同目录的 00-RSI-受保护文件基线.tsv
-// 退出码：--check 一致 0；有 changed/missing/new 或基线锚不符 1；基线不存在/清单不存在 2。
+// 默认插件根：本脚本上一级（插件安装目录）；内置保护 10 个文件由 lib/selfguard.js 的同一份名单提供。
+// 口径：普通文件全量 sha256；schedule.json 只哈希任务配置（record 全字段 + target），
+//       不算宿主运行态（lastDelivery / deliveryHistory / involvedSessionIds / updatedAt / status），
+//       所以定时窗跑完不会误红，改 prompt / rrule / target 仍会红。
+// 退出码：--check 一致 0；有 changed/missing/new/stale 或基线锚不符 1；基线不存在/清单不存在 2。
 // 不判断「改得对不对」，只报「和上次登记比，谁变了」。
 
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { builtinProtectedPaths, parseProtectedTsv } from "../lib/selfguard.js";
 
 function parseArgs(argv) {
   const out = { init: false, check: false, force: false, json: false };
@@ -22,7 +27,7 @@ function parseArgs(argv) {
     else if (a === "--check") out.check = true;
     else if (a === "--force") out.force = true;
     else if (a === "--json") out.json = true;
-    else if (a === "--list" || a === "--baseline" || a === "--root" || a === "--expected-baseline-hash") {
+    else if (a === "--list" || a === "--baseline" || a === "--root" || a === "--plugin-root" || a === "--expected-baseline-hash") {
       out[a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = String(argv[++i] || "");
     } else if (a === "--help" || a === "-h") out.help = true;
   }
@@ -37,22 +42,45 @@ function keyOf(p) {
   return String(p || "").trim().replace(/\//g, "\\").toLowerCase();
 }
 
-function parseProtectedTsv(text) {
-  const out = [];
-  const seen = new Set();
-  for (const line of String(text || "").split(/\r?\n/)) {
-    const t = line.trim();
-    if (!t || t.startsWith("#")) continue;
-    const cols = line.split("\t");
-    if (cols.length < 2 || cols[0].trim() === "类别") continue;
-    const p = cols[1].trim();
-    if (!p) continue;
-    const k = keyOf(p);
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push(p);
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const k of Object.keys(value).sort()) out[k] = canonical(value[k]);
+    return out;
   }
-  return out;
+  return value;
+}
+
+function isScheduleFile(p) {
+  return path.win32.basename(String(p || "").trim()).toLowerCase() === "schedule.json";
+}
+
+// schedule.json 的稳定投影：只留任务配置（record 全部字段 + target）；解析失败退回原文（让损坏也红）。
+function stableScheduleBuffer(buf) {
+  try {
+    const j = JSON.parse(buf.toString("utf8"));
+    const tasks = j && j.tables && j.tables.tasks;
+    if (tasks && typeof tasks === "object" && !Array.isArray(tasks)) {
+      const stable = {};
+      for (const id of Object.keys(tasks).sort()) {
+        const t = tasks[id] || {};
+        stable[id] = {
+          record: canonical(t.record === undefined ? null : t.record),
+          target: canonical(t.target === undefined ? null : t.target),
+        };
+      }
+      return Buffer.from("schedule-stable-v1\n" + JSON.stringify(canonical(stable)), "utf8");
+    }
+  } catch {
+    /* 解析失败按原文哈希 */
+  }
+  return buf;
+}
+
+function digestOf(p, buf) {
+  if (isScheduleFile(p)) return { sha256: sha256(stableScheduleBuffer(buf)), mode: "stable:record,target" };
+  return { sha256: sha256(buf), mode: "full" };
 }
 
 function parseBaseline(text) {
@@ -69,7 +97,7 @@ function parseBaseline(text) {
 
 const opts = parseArgs(process.argv.slice(2));
 if (opts.help) {
-  console.log("node scripts/protected-hash.mjs --init|--check [--list tsv] [--baseline tsv] [--root 库根] [--force] [--expected-baseline-hash sha256]");
+  console.log("node scripts/protected-hash.mjs --init|--check [--list tsv] [--baseline tsv] [--plugin-root dir] [--root 库根] [--force] [--expected-baseline-hash sha256]");
   process.exit(0);
 }
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -77,6 +105,7 @@ const defaultRoot = process.env.XCJ_ROOT || path.resolve(scriptDir, "..", "..", 
 const root = opts.root ? path.resolve(opts.root) : defaultRoot;
 const listPath = opts.list ? path.resolve(opts.list) : path.join(root, "00-RSI-受保护文件清单.tsv");
 const baselinePath = opts.baseline ? path.resolve(opts.baseline) : path.join(path.dirname(listPath), "00-RSI-受保护文件基线.tsv");
+const pluginRoot = opts.pluginRoot ? path.resolve(opts.pluginRoot) : path.resolve(scriptDir, "..");
 
 function fail(code, msg, payload) {
   if (opts.json) console.log(JSON.stringify(payload || { ok: false, code, message: msg }));
@@ -85,19 +114,29 @@ function fail(code, msg, payload) {
 }
 
 if (!fs.existsSync(listPath)) fail(2, `受保护清单不存在：${listPath}`, { ok: false, code: "LIST_MISSING", listPath });
-const entries = parseProtectedTsv(fs.readFileSync(listPath, "utf8"));
+const listEntries = parseProtectedTsv(fs.readFileSync(listPath, "utf8"));
+const builtinEntries = builtinProtectedPaths(pluginRoot);
+const seen = new Set();
+const entries = [];
+for (const p of [...builtinEntries, ...listEntries]) {
+  const k = keyOf(p);
+  if (!k || seen.has(k)) continue;
+  seen.add(k);
+  entries.push(p);
+}
 
 if (opts.init) {
   if (fs.existsSync(baselinePath) && !opts.force) {
     fail(2, `基线已存在（要重登先备份并用 --force）：${baselinePath}`, { ok: false, code: "BASELINE_EXISTS", baselinePath });
   }
   const now = new Date().toISOString();
-  const lines = ["路径\tsha256\t字节\t登记时间"];
+  const lines = ["路径\tsha256\t字节\t登记时间\t口径"];
   const missing = [];
   for (const p of entries) {
     if (!fs.existsSync(p) || !fs.statSync(p).isFile()) { missing.push(p); continue; }
     const buf = fs.readFileSync(p);
-    lines.push(`${p}\t${sha256(buf)}\t${buf.length}\t${now}`);
+    const h = digestOf(p, buf);
+    lines.push(`${p}\t${h.sha256}\t${buf.length}\t${now}\t${h.mode}`);
   }
   if (missing.length) {
     fail(1, `有 ${missing.length} 个受保护文件不存在，未写基线：\n${missing.join("\n")}`, { ok: false, code: "FILES_MISSING", missing });
@@ -107,9 +146,9 @@ if (opts.init) {
     fs.copyFileSync(baselinePath, bak);
   }
   fs.writeFileSync(baselinePath, lines.join("\n") + "\n", "utf8");
-  const out = { ok: true, action: "init", baselinePath, count: entries.length, baselineSha256: sha256(fs.readFileSync(baselinePath)) };
+  const out = { ok: true, action: "init", baselinePath, count: entries.length, builtinCount: builtinEntries.length, baselineSha256: sha256(fs.readFileSync(baselinePath)) };
   if (opts.json) console.log(JSON.stringify(out));
-  else console.log(`OK 基线已写：${entries.length} 个受保护文件 → ${baselinePath}（基线 sha256 ${out.baselineSha256}）`);
+  else console.log(`OK 基线已写：${entries.length} 个受保护文件（内置 ${builtinEntries.length} + 清单 ${listEntries.length}，去重后）→ ${baselinePath}（基线 sha256 ${out.baselineSha256}）`);
   process.exit(0);
 }
 
@@ -122,12 +161,14 @@ const changed = [];
 const missing = [];
 const added = [];
 const okList = [];
+const stableCount = entries.filter(isScheduleFile).length;
 for (const p of entries) {
   const rec = base.get(keyOf(p));
   if (!rec) { added.push({ path: p, status: "new" }); continue; }
   if (!fs.existsSync(p) || !fs.statSync(p).isFile()) { missing.push({ path: p, status: "missing", expected: rec.sha256 }); continue; }
-  const actual = sha256(fs.readFileSync(p));
-  if (actual !== rec.sha256) changed.push({ path: p, status: "changed", expected: rec.sha256, actual });
+  const buf = fs.readFileSync(p);
+  const actual = digestOf(p, buf).sha256;
+  if (actual !== rec.sha256) changed.push({ path: p, status: "changed", expected: rec.sha256, actual, mode: digestOf(p, buf).mode });
   else okList.push(p);
 }
 const stale = [];
@@ -138,15 +179,16 @@ const actualAnchor = sha256(baselineBuf);
 const anchorBad = Boolean(expectedAnchor && expectedAnchor !== actualAnchor);
 const bad = changed.length + missing.length + added.length > 0 || anchorBad;
 const payload = {
-  ok: !bad, action: "check", listPath, baselinePath,
-  total: entries.length, okCount: okList.length, changed, missing, added, stale,
+  ok: !bad, action: "check", listPath, baselinePath, pluginRoot,
+  total: entries.length, builtinCount: builtinEntries.length, stableCount,
+  okCount: okList.length, changed, missing, added, stale,
   baselineSha256: actualAnchor, anchorBad,
 };
 if (opts.json) {
   console.log(JSON.stringify(payload));
 } else {
-  console.log(`受保护文件哈希对账：清单 ${entries.length} 个，一致 ${okList.length}，changed ${changed.length}，missing ${missing.length}，new ${added.length}，stale ${stale.length}`);
-  for (const x of changed) console.log(`  CHANGED ${x.path}\n    expected ${x.expected}\n    actual   ${x.actual}`);
+  console.log(`受保护文件哈希对账：清单 ${entries.length} 个（内置 ${builtinEntries.length} + 库清单 ${listEntries.length}，去重后；其中稳定字段口径 ${stableCount} 个），一致 ${okList.length}，changed ${changed.length}，missing ${missing.length}，new ${added.length}，stale ${stale.length}`);
+  for (const x of changed) console.log(`  CHANGED ${x.path}\n    expected ${x.expected}\n    actual   ${x.actual}${x.mode && x.mode !== "full" ? `\n    口径     ${x.mode}（schedule.json 只算 record/target）` : ""}`);
   for (const x of missing) console.log(`  MISSING ${x.path}`);
   for (const x of added) console.log(`  NEW     ${x.path}（清单有、基线没有）`);
   for (const x of stale) console.log(`  STALE   ${x}（基线有、清单已无）`);
