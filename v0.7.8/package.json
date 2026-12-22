@@ -1,0 +1,70 @@
+{
+  "name": "dsh-xcj",
+  "version": "0.7.8",
+  "description": "Xuechuangji (XCJ) · Learning and Creating machine: init / lookup / hand / take / ledger / doctor / link / borrow / patrol / grow / gate / move / level / up / two / check4 / run / orphan / decay (19 tools).",
+  "author": {
+    "name": "想出的昵称全存在",
+    "url": "https://space.bilibili.com/2111268152"
+  },
+  "homepage": "https://space.bilibili.com/2111268152",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hhpositive9-star/Learning-and-creating-machine.git",
+    "directory": "v0.7.8"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-xcj",
+    "xcj",
+    "learning",
+    "creating",
+    "knowledge-base",
+    "rsi"
+  ],
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "lib/",
+    "scripts/",
+    "cordis.patch.yml",
+    "README.md",
+    "DISCLAIMER.md",
+    "LICENSE",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "engines": {
+    "node": ">=20",
+    "dsh": "^0.3.0-rc.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <0.4.0",
+    "@deepseek-ai/schemastery": ">=3.18.4 <4"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  },
+  "license": "MIT"
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// dsh-xcj 0.7.7.1 · 受保护文件哈希对账（B 方案兜底；独立于工具调用闸）
+// dsh-xcj 0.7.7.3 · 受保护文件哈希对账（B 方案兜底；独立于工具调用闸）
 //
 // 用法：
 //   node scripts/protected-hash.mjs --init   [--list <tsv>] [--baseline <tsv>] [--plugin-root <dir>] [--force]
@@ -9,9 +9,9 @@
 // 默认插件根：本脚本上一级（插件安装目录）；内置保护 10 个文件由 lib/selfguard.js 的同一份名单提供。
 // 基线文件若列进受保护清单，脚本会跳过它的自身对账（基线不能哈希自己）；
 // 基线完整性用 --expected-baseline-hash 的外层锚或仓库历史校验。
-// 口径：普通文件全量 sha256；schedule.json 只哈希任务配置（record 全字段 + target），
-//       不算宿主运行态（lastDelivery / deliveryHistory / involvedSessionIds / updatedAt / status），
-//       所以定时窗跑完不会误红，改 prompt / rrule / target 仍会红。
+// 口径：普通文件全量 sha256；schedule.json 只哈希任务配置（record 去掉运行态 scheduledAt + target），
+//       不算宿主运行态（record.scheduledAt / lastDelivery / deliveryHistory / involvedSessionIds / updatedAt / status），
+//       所以定时窗跑完排期推进不会误红，改 prompt / rrule / title / target 仍会红。
 // 退出码：--check 一致 0；有 changed/missing/new/stale 或基线锚不符 1；基线不存在/清单不存在 2。
 // 不判断「改得对不对」，只报「和上次登记比，谁变了」。
 
@@ -58,7 +58,7 @@ function isScheduleFile(p) {
   return path.win32.basename(String(p || "").trim()).toLowerCase() === "schedule.json";
 }
 
-// schedule.json 的稳定投影：只留任务配置（record 全部字段 + target）；解析失败退回原文（让损坏也红）。
+// schedule.json 的稳定投影：只留任务配置（record 去掉运行态 scheduledAt + target）；解析失败退回原文（让损坏也红）。
 function stableScheduleBuffer(buf) {
   try {
     const j = JSON.parse(buf.toString("utf8"));
@@ -67,12 +67,16 @@ function stableScheduleBuffer(buf) {
       const stable = {};
       for (const id of Object.keys(tasks).sort()) {
         const t = tasks[id] || {};
+        let record = t.record === undefined ? null : t.record;
+        if (record && typeof record === "object" && !Array.isArray(record)) {
+          record = Object.fromEntries(Object.entries(record).filter(([k]) => k !== "scheduledAt"));
+        }
         stable[id] = {
-          record: canonical(t.record === undefined ? null : t.record),
+          record: canonical(record),
           target: canonical(t.target === undefined ? null : t.target),
         };
       }
-      return Buffer.from("schedule-stable-v1\n" + JSON.stringify(canonical(stable)), "utf8");
+      return Buffer.from("schedule-stable-v2\n" + JSON.stringify(canonical(stable)), "utf8");
     }
   } catch {
     /* 解析失败按原文哈希 */

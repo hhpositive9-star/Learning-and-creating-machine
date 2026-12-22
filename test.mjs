@@ -1902,7 +1902,7 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   const missingBase = run(["--list", list, "--baseline", baseline + ".none", "--check"]);
   check("protected-hash：基线不存在 exit 2", missingBase.status === 2);
 
-  // 0.7.7.1：schedule.json 只哈希任务配置字段，宿主运行状态变化不误红，改 prompt 仍红
+  // 0.7.7.1/0.7.7.3：schedule.json 只哈希任务配置字段（record 排除运行态 scheduledAt），运行状态变化不误红，改 prompt 仍红
   const schedDir = makeTmp("ph-sched-");
   const schedFile = join(schedDir, "schedule.json");
   const schedList = join(schedDir, "list.tsv");
@@ -1930,9 +1930,10 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   schedObj.tables.tasks.t1.status = "paused";
   schedObj.tables.tasks.t1.updatedAt = "2026-12-21T22:00:00Z";
   schedObj.tables.tasks.t1.deliveryHistory = [{ n: 1 }];
+  schedObj.tables.tasks.t1.record.scheduledAt = "2026-12-21T22:00:00.000Z";
   writeFileSync(schedFile, JSON.stringify(schedObj), "utf8");
   const sVolatile = run(["--list", schedList, "--baseline", schedBase, "--check"]);
-  check("protected-hash 0.7.7.1：schedule.json 宿主运行态变化不误红（exit 0）", sVolatile.status === 0);
+  check("protected-hash 0.7.7.3：schedule.json 宿主运行态与 record.scheduledAt 推进不误红（exit 0）", sVolatile.status === 0);
   schedObj.tables.tasks.t1.record.prompt = "被暗改的提示词";
   writeFileSync(schedFile, JSON.stringify(schedObj), "utf8");
   const sPrompt = run(["--list", schedList, "--baseline", schedBase, "--check"]);
