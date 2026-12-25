@@ -24,6 +24,9 @@
 - 0.7.7：自改闸只认写入目标＋受保护文件哈希对账——非 shell 写/改工具只扫 `file_path`/`path` 等目标字段；`apply_patch` 只扫 `*** Update/Add/Delete File:`、`*** Move to:` 与 `+++ b/` 补丁头；shell 的 `Set-Content`/`Add-Content` 等只扫目标参数（遇到 `-Value`/`-InputObject` 即停，`-Encoding` 等跳过其值），正文提到受保护完整路径不再误拦，真写受保护文件仍返回 `PROTECTED_WRITE`。新增 `scripts/protected-hash.mjs`（`--init` 写 `00-RSI-受保护文件基线.tsv`；`--check` 报 changed/missing/new，退出 0/1/2；`--expected-baseline-hash` 可锚定基线本身）。工具仍 19 个；`node test.mjs` 361 过 / 0 败。
 - 0.7.7.1（热修补丁，包版本仍 0.7.7）：哈希基线补齐运行期同一份内置保护名单——`lib/selfguard.js` 导出 `BUILTIN_PROTECTED_RELS`，`lib/index.js` 的 `collectProtectedPaths()` 与 `scripts/protected-hash.mjs` 共用，基线从 25 个补到 28 个（补上 `lib/selfguard.js`、`test.mjs`、`README.md`）。`schedule.json` 只哈希任务配置字段（`record` 排除运行态 `scheduledAt`＋`target`，0.7.7.3 起），不算宿主运行态（`record.scheduledAt`/`lastDelivery`/`deliveryHistory`/`involvedSessionIds`/`updatedAt`/`status`），定时窗跑完排期推进不误红，改 prompt/rrule/title/target 仍会红。自改闸把 `2>&1`/`1>&2`/`*>&1` 这类流合并剥掉再判写入信号，不再把跑测试时的 `node test.mjs 2>&1` 误拦成写 `test.mjs`；真实重定向/写入受保护文件仍拦。工具仍 19 个；`node test.mjs` 368 过 / 0 败。
 - 0.7.8：记忆检索步2（时序关系）——新增可选库根 `00-关系-时序.tsv`（列：关系号、日期、源卡/条目、关系、目标、证据、谁判、状态；只做人工/提案登记，不批量改老卡，不动 `00-边表.tsv` 表头）；新增 `lib/temporal.js` 与 `scripts/temporal.mjs`（只读解析、方向判定、查询；缺表按 0 条处理，坏表 fail-closed）；三件旧事回放（撤旧 2B 改口、版权人改写、`methodGate` `worth=不做` 判停）都能查出当前有效结论与旧结论去处。不改 19 个工具签名与默认 `xcj_lookup` 行为；独立回归 `node test-temporal.mjs` 31 过 / 0 败；`node test.mjs` 369 过 / 0 败。
+- 0.7.10：前五重排（提示词层，平台大模型自己做）——插件详情页新增第六个开关 `rerankTop5`（默认关，显式开启）；不改 19 个工具、不加依赖、不另调模型服务。开关打开时提示词写明：先用 `xcj_lookup mode=hybrid limit=5` 取原查询前 5；原查询 0 条直接报 0 并停，不扩展词、不调模型重排；非空时只由平台大模型在这 5 条内重排，只改顺序、不增不减、不改原文或出处；超时/超预算/离线退回 hybrid 原序并注明「回退原序」；逐次记一行账（查询/原序/新序/条数/耗时/费用/回退）。C 组实测（20 题、固定前 5 集合只重排）：Top5 20/20、Top1 14/20、零命中 2/2、18 题里 16 题顺序变化。`node test.mjs` 372 过 / 0 败。
+- 0.8.0：插件详情页新增「图书馆（只读）」区块——四个只读切换按钮（总览／卡片书架／笔记／日记）＋「刷新」（只读重读）；新增同源只读路由 `GET /dsh-xcj/library/overview`（非 GET 返回 405）与 `lib/library.js`，现场从库文件派生计数与列表：15-卡包 卡片张数／分组／书架区数／卡种分布，30-文科 与 31-理科 篇数及最近笔记，20-日记 篇数及最近日记，`00-借书账.tsv` 数据行条数，库根最近动过的 `.md`/`.tsv` 前 8 条。只读约束：不写、不改、不删，不碰 3D/图谱；19 个工具不变；`node test.mjs` 372 过 / 0 败，`node test-library.mjs` 20 过 / 0 败。
+- 0.8.0 热修（e551edf）：LibraryPanel 列表容器由样式对象误作 React 元素类型改为 `div`，修平台更新后插件详情页面板按钮消失；新增 `test-client-panel.mjs` 6/6。
 
 ## 一、三步装好
 
@@ -35,11 +38,11 @@
 
 ### 从网络源装（0.7.2 起）
 
-- 仓库根目录就是当前可安装的插件（0.7.6 起），直接装仓库根即可；`v0.7.1/` ~ `v0.7.8/` 是历史快照。
+- 仓库根目录就是当前可安装的插件（0.7.6 起），直接装仓库根即可；`v0.7.1/` ~ `v0.8.0/` 是历史快照。
 - **GitHub**（主仓库）：`git clone https://github.com/hhpositive9-star/Learning-and-creating-machine.git`，用 **Plugins > Add plugin** 选仓库根目录（或 `plugin_manager install_bundle target=<目录>`）。
 - **Gitee**（镜像）：`git clone https://gitee.com/xcdncqcz/learning-and-creating-machine.git`，装法同上。
 - **商店/命令行直装**：`dsh plugin add github:hhpositive9-star/Learning-and-creating-machine`（条目固定指仓库根，升版本不必改条目）。
-- **npm**（发布后）：`dsh plugin --profile <profile> add dsh-xcj@0.7.8`；或在干净 profile 里用 DSH 的插件安装入口按包名 `dsh-xcj@0.7.8` 安装。装前以 npm registry 上实际版本为准，别把镜像里的 `0.0.0-stage` 占位当成正式包。
+- **npm**（发布后）：`dsh plugin --profile <profile> add dsh-xcj@0.8.0`；或在干净 profile 里用 DSH 的插件安装入口按包名 `dsh-xcj@0.8.0` 安装。装前以 npm registry 上实际版本为准，别把镜像里的 `0.0.0-stage` 占位当成正式包。
 - 装完重启 DSH；新会话里说「体检」或「查一下 先立网」确认工具在线。
 
 ## 二、第一次用
@@ -102,7 +105,7 @@ xcj_init root=D:\my-kit
 - `xcj_run` 四道自动闸：校验缺出处/枝位/能判真假 → blocked；融入缺枝位 → blocked；入库没判过或 `author`/`judge` 缺/同名 → 不收；创造缺三条验收 → blocked（0.7.3 第 2 批起分级：`selfTested:true` 且 `selfTests` 的 runs/conditions/readings/failures 齐 → 实验级；`usedByOutsider:true` → 社会使用级；另查 `creationLevel`、`increment`，重复且无增量判 `duplicate`；0.7.2 开关 `intakeGate` 开时再加 `dedup`＋`practice` 两门）。
 - 维护：`xcj_grow` 只报数不合卡（合卡归控卡位判断）；`xcj_orphan` 只读清点；`xcj_decay` 扫描候选，判后写卡尾＋降档账＋矛盾账（扬弃入账：留哪几粒／弃哪半必填，缺 grains 先验拒绝、零改动）。
 - 红了先修，别边红边造。
-- 用向（可选，0.7.0 起带插件层硬闸）：用之前也要学；「每个有工具调用的轮必须联网一次」（`xcj_check4` 网络 / `web_search` 等）和「这一轮用了 `xcj_*` 工具就在同轮用 `xcj_link` 补一条边」这两条，由插件详情页的「每轮先联网」「同轮补边」开关控制（默认关）。开关打开时同时改提示词并拦工具调用：没先联网时非联网工具调用被拒（`NET_FIRST`），用了卡还没补边时非 `xcj_link` 工具调用被拒（`LINK_FIRST`）。**边界**：插件层只拦工具调用；模型用了卡后直接文字收尾、不再调工具时不会触发拦截。本机制经控制面 `ctx.tools.guard` 实现，开关关＝不拦。0.7.2 的「入库双门」开关（`intakeGate`）不是每轮硬闸，它在 `xcj_take` 放/改与 `xcj_run` 创造闸时查 `dedup`（查重）＋`practice`（实践）；缺门只写待验区（默认关，本机开；关＝不拦）。「方法闸」开关（`methodGate`）同样不是每轮硬闸，它在 `xcj_gate` 过闸时要求 `method` 方法块（默认关，本机开；关＝旧行为；0.7.3 起舞 worth=不做 判停）。「自改闸」开关（`selfGate`，0.7.4）在工具调用层拦指向受保护文件的写／改／命令调用（`PROTECTED_WRITE`），受保护文件只能走 `00-自改提案/`＋用户批准后 `scripts/self-apply.mjs`；只执行检测脚本放行；开关默认关、本机开；关＝不拦。**边界**：只拦能看见参数的工具调用，脚本内部拼路径或间接调用由提案脚本与哈希对账兜底。
+- 用向（可选，0.7.0 起带插件层硬闸）：用之前也要学；「每个有工具调用的轮必须联网一次」（`xcj_check4` 网络 / `web_search` 等）和「这一轮用了 `xcj_*` 工具就在同轮用 `xcj_link` 补一条边」这两条，由插件详情页的「每轮先联网」「同轮补边」开关控制（默认关）。开关打开时同时改提示词并拦工具调用：没先联网时非联网工具调用被拒（`NET_FIRST`），用了卡还没补边时非 `xcj_link` 工具调用被拒（`LINK_FIRST`）。**边界**：插件层只拦工具调用；模型用了卡后直接文字收尾、不再调工具时不会触发拦截。本机制经控制面 `ctx.tools.guard` 实现，开关关＝不拦。0.7.2 的「入库双门」开关（`intakeGate`）不是每轮硬闸，它在 `xcj_take` 放/改与 `xcj_run` 创造闸时查 `dedup`（查重）＋`practice`（实践）；缺门只写待验区（默认关，本机开；关＝不拦）。「方法闸」开关（`methodGate`）同样不是每轮硬闸，它在 `xcj_gate` 过闸时要求 `method` 方法块（默认关，本机开；关＝旧行为；0.7.3 起舞 worth=不做 判停）。「自改闸」开关（`selfGate`，0.7.4）在工具调用层拦指向受保护文件的写／改／命令调用（`PROTECTED_WRITE`），受保护文件只能走 `00-自改提案/`＋用户批准后 `scripts/self-apply.mjs`；只执行检测脚本放行；开关默认关、本机开；关＝不拦。**边界**：只拦能看见参数的工具调用，脚本内部拼路径或间接调用由提案脚本与哈希对账兜底。0.7.10 的「前五重排」开关（`rerankTop5`，默认关）只是提示词层：hybrid 前5固定集合由平台大模型自己重排（只改顺序、不增不减；0 命中不调模型；超时/超预算/离线退回原序；逐次记一行账），不改 `xcj_lookup` 默认行为，也不属于插件层硬闸。
 
 ## 五、换机器用（环境变量，都不强求）
 
@@ -119,9 +122,9 @@ xcj_init root=D:\my-kit
 
 测试命令：`node test.mjs`（任意目录、任意系统都能跑；不需要 DSH 宿主）。
 
-## 六、插件详情页的五个开关（0.5.5 起；0.7.0 起带插件层硬闸；0.7.2 起加入库双门与方法闸；0.7.4 起加自改闸）
+## 六、插件详情页的六个开关（0.5.5 起；0.7.0 起带插件层硬闸；0.7.2 起加入库双门与方法闸；0.7.4 起加自改闸；0.7.10 起加前五重排）
 
-在 Plugins 里打开 dsh-xcj 的详情页，描述和工具行之间有五个开关：
+在 Plugins 里打开 dsh-xcj 的详情页，描述和工具行之间有六个开关：
 
 | 开关 | 打开后（提示词＋硬闸） | 默认 |
 |---|---|---|
@@ -130,11 +133,12 @@ xcj_init root=D:\my-kit
 | 入库双门 | 提示词：`xcj_hand` 候选与 `xcj_take` 放/改 要带 `dedup`（查询词、库内/库外统计、与旧卡关系；零命中也要带统计）＋`practice`（真实任务谁/哪次/结果，或可复现实验 命令/脚本/读数；别的模型说好不算实践）；`xcj_take` 放/改缺门或证据不全只写 `15-卡包/00-待验区/` + `00-待验账.tsv`，`xcj_run` 创造闸同查两门；`xcj_doctor` 报待验件数与缺门原因。另：`xcj_take` 放/改查 `author`≠`judge`，重复且无增量不建新卡（0.7.3 第 2 批）。**不是每轮硬闸，不拦工具调用** | 关 |
 | 方法闸 | 提示词：`xcj_gate` 过闸时还要答 `method` 方法块——`divide` 人机分工／`main` 主要矛盾／`secondary` 次要矛盾／`obstacles` 障碍清单／`blindspot` 盲点（可能被自己逻辑先排除的因素）／`worth` 值不值／`forecast` 预期与推演／`paths` 至少 2 条可选路径／`tradeoff` 权衡利弊／`rollback` 退路；`full` 十项全答，`small` 只要 `main`＋`worth`，`urgent` 只要 `worth`＋`rollback`；`worth` 须以「硬闯/拆小/绕开/不做」之一开头并写理由；`worth` 选「不做」时闸判停（`ok:false`、`stop:true`，补齐不放行）；机器只查答没答、`paths` 条数、选项合不合规，输出下一行「方法：…」。**不是每轮硬闸，不拦工具调用** | 关 |
 | 自改闸 | 提示词：受保护文件（硬闸代码／设置面板／身份文件／`package.json`／`cordis.patch.yml`／本机 profile／`schedule.json`／窗口入口·窗规·检测器脚本／RSI 口径与清单自身，以库根 `00-RSI-受保护文件清单.tsv` 为准）不能直接写；交 `00-自改提案/` 的 patch＋理由＋测试输出＋回退方案，由用户明确批准后跑 `scripts/self-apply.mjs`。硬闸：工具调用前检查参数，指向受保护文件的写／改／命令调用返回 `PROTECTED_WRITE`；只执行检测脚本（不带写信号）放行；关＝不拦。边界：只拦看得见参数的工具调用 | 关 |
+| 前五重排 | 提示词层（不是插件层硬闸）：`xcj_lookup mode=hybrid limit=5` 先取原查询前 5；原查询 0 条直接报 0 不调模型；非空时平台大模型只在这 5 条内重排（只改顺序、不增不减、不改原文或出处）；超时／超预算／离线退回 hybrid 原序并注明「回退原序」；逐次记一行账（查询／原序／新序／条数／耗时／费用／回退） | 关 |
 
 - 前两个开关打开时既写提示词也真的拦（插件层 `ctx.tools.guard`，按会话的轮记状态：新一条用户消息重置；联网工具通过即记联网完成；`xcj_*` 用卡通过即记待补边；`xcj_link` 通过即清待补边）。**0.7.6 起熔断**：同一轮连续被拦到第 2 次，第 1 次与第 2 次都仍拒绝，第 2 次同时拉闸，本轮余下的工具调用直接放行；熔断事件带开关名、拦截次数、工具名、时间写进日志并显示在面板「最近硬闸熔断」（内存最近 20 条）。关着时不写也不拦。第三个开关在做 `xcj_take` 放/改 与 `xcj_run` 创造闸时查双门；第四个开关让 `xcj_gate` 多查 `method` 方法块（含 paths≥2、tradeoff、worth=不做判停）；这两个关＝不拦（旧行为）。第五个开关 `selfGate` 打开时在工具调用前先拦受保护文件写入（`PROTECTED_WRITE`），受保护文件只能走 `00-自改提案/`＋`scripts/self-apply.mjs`；关＝不拦。**自改闸不熔断放行**：连续被拦时只告诉模型停止调工具、向用户报告并等批准，同时记一条面板记录。
 - **硬闸拦不到的地方**：模型用了卡后不调工具、直接文字收尾——插件层没有下一次工具调用可拦，别把硬闸当全量保险。
 - 改了立刻生效（下一次工具调用起），配置写在当前 profile，重启后保留；换 profile 各自设置。
-- 对应 `Config` 字段：`netEachTurn`、`linkEachTurn`、`intakeGate`、`methodGate`、`selfGate`（`.volatile()` 布尔）、`lookupMode`（`literal`｜`hybrid`，默认 `literal`，不占面板开关）、`root`（可选字符串，默认空＝按上面顺序回落）。同源路由：`/dsh-xcj/settings/describe`（GET）、`/dsh-xcj/settings/mutate`（POST，body 如 `{"netEachTurn":true}`、`{"methodGate":true}` 或 `{"selfGate":true}`）。
+- 对应 `Config` 字段：`netEachTurn`、`linkEachTurn`、`intakeGate`、`methodGate`、`selfGate`、`rerankTop5`（`.volatile()` 布尔）、`lookupMode`（`literal`｜`hybrid`，默认 `literal`，不占面板开关）、`root`（可选字符串，默认空＝按上面顺序回落）。同源路由：`/dsh-xcj/settings/describe`（GET）、`/dsh-xcj/settings/mutate`（POST，body 如 `{"netEachTurn":true}`、`{"methodGate":true}`、`{"selfGate":true}` 或 `{"rerankTop5":true}`）。
 
 ## 七、定时任务（可选）
 
@@ -193,7 +197,7 @@ node -e "import('./lib/identity.js').then(m=>{const i=m.buildIdentity(JSON.parse
 
 输出应与面板上的整份身份 SHA-256 完全一致（64 位小写十六进制）。改任意字段（名字、UID、版本、水印、身份戳、任意工具哈希）都会让旧哈希对不上。可用 `node test.mjs` 一键复核：它会逐个重算 19 个工具模块文件的 SHA-256，与身份记录里的 `tools[]` 比对。
 
-### 十九个工具对应的模块文件哈希（0.7.8 收尾）
+### 十九个工具对应的模块文件哈希（0.8.0 收尾）
 
 | 工具 | 模块 | SHA-256（文件内容） |
 |---|---|---|

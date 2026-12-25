@@ -761,7 +761,7 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
       "settings：关方法闸不写方法闸规则",
       !usageRules({}).includes("⑤方法闸") &&
         usageRules({ netEachTurn: true }).includes("「方法闸」开关关闭") &&
-        usageRules({}).includes("五个开关均关闭"),
+        usageRules({}).includes("六个开关均关闭"),
       "关不写方法规则"
     );
     check(
@@ -829,6 +829,41 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
         clientSrc2.includes("最近硬闸熔断") &&
         clientSrc2.includes("guardTrips"),
       "0.7.6 熔断接线"
+    );
+    const rerankText = usageRules({ rerankTop5: true });
+    check(
+      "settings 0.7.10：开前五重排写进提示词（提示词层，默认关）",
+      DEFAULT_SETTINGS.rerankTop5 === false &&
+        readXcjConfig({}).rerankTop5 === false &&
+        readXcjConfig({ rerankTop5: { get: () => true } }).rerankTop5 === true &&
+        readXcjConfig({ rerankTop5: "yes" }).rerankTop5 === false &&
+        validateSettingPatch({ rerankTop5: true }).ok &&
+        !validateSettingPatch({ rerankTop5: "true" }).ok &&
+        rerankText.includes("⑦前五重排") &&
+        rerankText.includes("xcj_lookup mode=hybrid limit=5") &&
+        rerankText.includes("原查询 0 条") &&
+        rerankText.includes("平台大模型") &&
+        rerankText.includes("只改顺序") &&
+        rerankText.includes("不增不减") &&
+        rerankText.includes("超时、超预算或离线") &&
+        rerankText.includes("回退原序") &&
+        rerankText.includes("逐次记账"),
+      rerankText.slice(-180)
+    );
+    check(
+      "settings 0.7.10：关前五重排不写重排规则、仍写关闭提示",
+      !usageRules({}).includes("⑦前五重排") &&
+        usageRules({ netEachTurn: true }).includes("「前五重排」开关关闭"),
+      "关不写前五重排规则"
+    );
+    check(
+      "index/client 0.7.10：接线 rerankTop5（Config/第六开关；工具仍 19 个）",
+      indexSrc2.includes("rerankTop5: z.boolean()") &&
+        indexSrc2.includes("rerankTop5: false") &&
+        clientSrc2.includes('key: "rerankTop5"') &&
+        clientSrc2.includes("前五重排") &&
+        clientSrc2.includes("rerankTop5: value.rerankTop5 === true"),
+      "rerankTop5 接线"
     );
     const initSrc = readFileSync(new URL("./lib/init.js", import.meta.url), "utf8");
     check(
