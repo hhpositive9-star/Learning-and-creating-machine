@@ -4,7 +4,7 @@
 
 > **Learning and Creating machine**
 >
-> 一句话：DSH 插件，把「学习与创造机」的流水线装成十九个工具。机器只做事实动作；判断归「控卡位」——用户、智能体，或其他用户（或本地大模型）。
+> 一句话：DSH 插件，把「学习与创造机」的流水线装成二十个工具。机器只做事实动作；判断归「控卡位」——用户、智能体，或其他用户（或本地大模型）。
 >
 > 使用前请先读：[使用风险与安全使用声明](DISCLAIMER.md)。
 >
@@ -24,9 +24,12 @@
 - 0.7.7：自改闸只认写入目标＋受保护文件哈希对账——非 shell 写/改工具只扫 `file_path`/`path` 等目标字段；`apply_patch` 只扫 `*** Update/Add/Delete File:`、`*** Move to:` 与 `+++ b/` 补丁头；shell 的 `Set-Content`/`Add-Content` 等只扫目标参数（遇到 `-Value`/`-InputObject` 即停，`-Encoding` 等跳过其值），正文提到受保护完整路径不再误拦，真写受保护文件仍返回 `PROTECTED_WRITE`。新增 `scripts/protected-hash.mjs`（`--init` 写 `00-RSI-受保护文件基线.tsv`；`--check` 报 changed/missing/new，退出 0/1/2；`--expected-baseline-hash` 可锚定基线本身）。工具仍 19 个；`node test.mjs` 361 过 / 0 败。
 - 0.7.7.1（热修补丁，包版本仍 0.7.7）：哈希基线补齐运行期同一份内置保护名单——`lib/selfguard.js` 导出 `BUILTIN_PROTECTED_RELS`，`lib/index.js` 的 `collectProtectedPaths()` 与 `scripts/protected-hash.mjs` 共用，基线从 25 个补到 28 个（补上 `lib/selfguard.js`、`test.mjs`、`README.md`）。`schedule.json` 只哈希任务配置字段（`record` 排除运行态 `scheduledAt`＋`target`，0.7.7.3 起），不算宿主运行态（`record.scheduledAt`/`lastDelivery`/`deliveryHistory`/`involvedSessionIds`/`updatedAt`/`status`），定时窗跑完排期推进不误红，改 prompt/rrule/title/target 仍会红。自改闸把 `2>&1`/`1>&2`/`*>&1` 这类流合并剥掉再判写入信号，不再把跑测试时的 `node test.mjs 2>&1` 误拦成写 `test.mjs`；真实重定向/写入受保护文件仍拦。工具仍 19 个；`node test.mjs` 368 过 / 0 败。
 - 0.7.8：记忆检索步2（时序关系）——新增可选库根 `00-关系-时序.tsv`（列：关系号、日期、源卡/条目、关系、目标、证据、谁判、状态；只做人工/提案登记，不批量改老卡，不动 `00-边表.tsv` 表头）；新增 `lib/temporal.js` 与 `scripts/temporal.mjs`（只读解析、方向判定、查询；缺表按 0 条处理，坏表 fail-closed）；三件旧事回放（撤旧 2B 改口、版权人改写、`methodGate` `worth=不做` 判停）都能查出当前有效结论与旧结论去处。不改 19 个工具签名与默认 `xcj_lookup` 行为；独立回归 `node test-temporal.mjs` 31 过 / 0 败；`node test.mjs` 369 过 / 0 败。
+- 0.7.9（补接，随包版本 0.8.1）：记忆检索步3 自动沉淀（常驻）——`lib/deposit.js` 暴露为第二十个工具 `xcj_deposit`：`action=run` 收 1–5 条观察候选（`sentence` 判据一句、`source` 文件:行号、`falsifiable` 可判错反例、`failureCondition` 失效条件、`confidence` 0–1，可带 `kind`/`branch`/`note`），守住每批 ≤5 条、单次 ≤0.5 元、当日累计 ≤3 元，只写 `15-卡包/00-待验区/沉淀-YYYY-MM-DD-N.md` 草稿并追加 `00-沉淀试跑账.tsv`（列名沿用，兼容已有账）；`action=eval` 只读报天数／条数／费用。3 天试跑已于 2026-12-24 结束、2026-12-25 判决 13 条（11 卡＋2 弃），本版去掉试跑封顶、转常驻；不写正式卡包、不连边、不动人设卡与会话摘要，下一步仍走 `xcj_hand` → `xcj_take` 由控卡位判 放/改/弃。`lib/deposit.js`、`lib/index.js`、`lib/identity.js`、`test.mjs` 等同步更新；工具数 19→20。
 - 0.7.10：前五重排（提示词层，平台大模型自己做）——插件详情页新增第六个开关 `rerankTop5`（默认关，显式开启）；不改 19 个工具、不加依赖、不另调模型服务。开关打开时提示词写明：先用 `xcj_lookup mode=hybrid limit=5` 取原查询前 5；原查询 0 条直接报 0 并停，不扩展词、不调模型重排；非空时只由平台大模型在这 5 条内重排，只改顺序、不增不减、不改原文或出处；超时/超预算/离线退回 hybrid 原序并注明「回退原序」；逐次记一行账（查询/原序/新序/条数/耗时/费用/回退）。C 组实测（20 题、固定前 5 集合只重排）：Top5 20/20、Top1 14/20、零命中 2/2、18 题里 16 题顺序变化。`node test.mjs` 372 过 / 0 败。
 - 0.8.0：插件详情页新增「图书馆（只读）」区块——四个只读切换按钮（总览／卡片书架／笔记／日记）＋「刷新」（只读重读）；新增同源只读路由 `GET /dsh-xcj/library/overview`（非 GET 返回 405）与 `lib/library.js`，现场从库文件派生计数与列表：15-卡包 卡片张数／分组／书架区数／卡种分布，30-文科 与 31-理科 篇数及最近笔记，20-日记 篇数及最近日记，`00-借书账.tsv` 数据行条数，库根最近动过的 `.md`/`.tsv` 前 8 条。只读约束：不写、不改、不删，不碰 3D/图谱；19 个工具不变；`node test.mjs` 372 过 / 0 败，`node test-library.mjs` 20 过 / 0 败。
 - 0.8.0 热修（e551edf）：LibraryPanel 列表容器由样式对象误作 React 元素类型改为 `div`，修平台更新后插件详情页面板按钮消失；新增 `test-client-panel.mjs` 6/6。
+- 0.8.1：把 0.7.9 自动沉淀（`xcj_deposit`）从试跑原型接成第二十个工具（`f869c16`）；去掉每批/每日试跑封顶，转常驻；`test-deposit.mjs` 16 过 / 0 败。
+- 0.8.2：兼容 DSH 0.4.0-rc.1——`engines.dsh` 与 `@deepseek-ai/dsh-tools` peer 范围放宽为 `^0.3.0-rc.1 || ^0.4.0-rc.1`（`295c3d4`）；对照 0.4.0 升级指南（0.3.0-rc.1→0.4.0-rc.1）核过所用宿主接口仍在；六套测试全绿，宿主重启后实测加载成功（plugin_manager 显示 0.8.2、enabled/installed true、无 error）。
 
 ## 一、三步装好
 
@@ -38,11 +41,11 @@
 
 ### 从网络源装（0.7.2 起）
 
-- 仓库根目录就是当前可安装的插件（0.7.6 起），直接装仓库根即可；`v0.7.1/` ~ `v0.8.0/` 是历史快照。
+- 仓库根目录就是当前可安装的插件（0.7.6 起），直接装仓库根即可；`v0.7.1/` ~ `v0.8.0/`、`v0.8.2/` 是历史快照。
 - **GitHub**（主仓库）：`git clone https://github.com/hhpositive9-star/Learning-and-creating-machine.git`，用 **Plugins > Add plugin** 选仓库根目录（或 `plugin_manager install_bundle target=<目录>`）。
 - **Gitee**（镜像）：`git clone https://gitee.com/xcdncqcz/learning-and-creating-machine.git`，装法同上。
 - **商店/命令行直装**：`dsh plugin add github:hhpositive9-star/Learning-and-creating-machine`（条目固定指仓库根，升版本不必改条目）。
-- **npm**（发布后）：`dsh plugin --profile <profile> add dsh-xcj@0.8.0`；或在干净 profile 里用 DSH 的插件安装入口按包名 `dsh-xcj@0.8.0` 安装。装前以 npm registry 上实际版本为准，别把镜像里的 `0.0.0-stage` 占位当成正式包。
+- **npm**（发布后）：`dsh plugin --profile <profile> add dsh-xcj@0.8.2`；或在干净 profile 里用 DSH 的插件安装入口按包名 `dsh-xcj@0.8.2` 安装。装前以 npm registry 上实际版本为准，别把镜像里的 `0.0.0-stage` 占位当成正式包。
 - 装完重启 DSH；新会话里说「体检」或「查一下 先立网」确认工具在线。
 
 ## 二、第一次用
@@ -51,7 +54,7 @@
 xcj_init root=D:\my-kit
 ```
 
-先建自己的树：入口（定义＋十九工具表）、动作层六页正文、骨-类目表、边表、卡格式、流水线状态、卡种表、图书馆总纲/管理员/研究员/分区表、借书账、`00-自改提案/README.md`（0.7.4 起）、15-卡包、30-文科、31-理科、三本空账（样本/取用/产出）。然后往里塞自己的料。
+先建自己的树：入口（定义＋二十工具表）、动作层六页正文、骨-类目表、边表、卡格式、流水线状态、卡种表、图书馆总纲/管理员/研究员/分区表、借书账、`00-自改提案/README.md`（0.7.4 起）、15-卡包、30-文科、31-理科、三本空账（样本/取用/产出）。然后往里塞自己的料。
 
 之后不记命令，只说人话：
 
@@ -65,11 +68,11 @@ xcj_init root=D:\my-kit
 | 哪一层攒够该规整了 | `xcj_grow` |
 | 跑一步流水线 | `xcj_run`（八步：立网→抓取→校验→融入→入库→长大→创造→维护→回立网） |
 
-## 三、十九个工具
+## 三、二十个工具
 
 | 工具 | 器官 | 干什么 |
 |---|---|---|
-| `xcj_init` | 骨 | 给空目录立最小树：入口（定义＋十九工具表）＋动作层六页＋骨/边表/卡格式/状态＋卡种表＋图书馆总纲/管理员/研究员/分区表/借书账＋三本空账（样本/取用/产出） |
+| `xcj_init` | 骨 | 给空目录立最小树：入口（定义＋二十工具表）＋动作层六页＋骨/边表/卡格式/状态＋卡种表＋图书馆总纲/管理员/研究员/分区表/借书账＋三本空账（样本/取用/产出） |
 | `xcj_lookup` | 查 | 报「有没有、第几件、哪一行」+ 扫描统计；可选 `mode=hybrid` 走本地 FTS5 索引（BM25＋别名表＋规范页加权，缺失/损坏自动回退字面），默认 `literal` |
 | `xcj_hand` | 递 | 把候选判据做成「候选卡」，带上入库双门证据（`dedup` 查重＋`practice` 实践）及可选 `creationLevel`／`increment`／`author`，不写盘 |
 | `xcj_take` | 收 | 收控卡位的「放/改/弃」：放改先查 `author`（生成者）≠`judge`（判者），判者分离不过即拦；`intakeGate` 开时再查入库双门——齐→写卡+样本账+吸收台账；缺门/证据不全→只写 `15-卡包/00-待验区/`+`00-待验账.tsv`，不进正式卡包；重复且无增量→判 `duplicate:true` 不建新卡、不写账；弃→取用账 |
@@ -88,6 +91,7 @@ xcj_init root=D:\my-kit
 | `xcj_check4` | 查内外 | 只分本地/网络：本地=库内扫（同 xcj_lookup），网络默认多源并发搜公开页（Bing RSS／360 搜索／Hacker News／Stack Exchange／Crossref／GitHub，全部无 key；`XCJ_SEARCH_SOURCES` 只留某些源，`XCJ_SEARCH_URL` 换 Bing RSS 地址）；每源独立失败，全部失败才报网络失败；返回每源成败与去重后带 `source` 的命中；只报候选与统计，空不空归控卡位 |
 | `xcj_orphan` | 孤卡清点 | 读边表比卡：没连任何一条边的卡列出来（只读） |
 | `xcj_decay` | 过期降档 | 不传 file=只读扫候选（未核年份/被推翻/过期）；传 file+to+reason+grains+judge=控卡位判后写前留底、卡尾加一行、记 `00-降档账.tsv` 与 `00-矛盾账.tsv`（`grains` 必填＝留哪几粒／弃哪半，缺了抛错且零改动；`discard`/`conflict` 可选） |
+| `xcj_deposit` | 沉淀 | 0.7.9 自动沉淀（常驻）：`action=run` 收 1–5 条观察候选（判据／出处／可判错／失效条件／置信度），每批 ≤5 条、单次 ≤0.5 元、当日 ≤3 元，只写 `15-卡包/00-待验区/沉淀-日期-N.md` 草稿＋`00-沉淀试跑账.tsv`；不写正式卡包、不连边；`action=eval` 只读试跑账（天数／条数／费用） |
 
 卡种：卡有种类，格子不同（正本 `15-卡包\00-卡-是什么.md:110-132`）。书卡＝复合（装章卡，书→章→卡，0.3.30）。`xcj_hand`/`xcj_take` 用 `kind` 标卡种，`xcj_level` 用 `kind`+`grid` 按该种格表判格3（首格有字＋填够 3 格；样卡不升格），`xcj_orphan`/`xcj_grow` 按卡种前缀认卡（书/章/章节/场/人物/事件/世界规则/规则/语法/动作/对话/概念/判据卡/主线/骨架/主题/线索/地图/基本认知/人设卡/世界），`xcj_init` 种子带 `15-卡包/00-卡种表.md`、`00-骨-类目表.md`、`00-卡格式.md`、`00-流水线状态.tsv`。
 
@@ -146,7 +150,7 @@ xcj_init root=D:\my-kit
 
 ## 八、兼容与许可
 
-- DSH `^0.3.0-rc.1`；Node >= 20。
+- DSH `^0.3.0-rc.1 || ^0.4.0-rc.1`（0.8.2 起兼容 0.4.0-rc.1）；Node >= 20。
 - 许可：**MIT**（见 `LICENSE`，Copyright (c) 2026 想出的昵称全存在 · 哔哩哔哩 UID 2111268152）。
 
 ## 九、目录
@@ -184,9 +188,9 @@ dsh-xcj/
 | 身份戳 | `XCJ-AUTHOR-2026-12-17 · 想出的昵称全存在 · 哔哩哔哩 UID 2111268152` |
 | 水印 | `© 2026 想出的昵称全存在 · B站 UID 2111268152 · dsh-xcj v<版本号>` |
 | 整份身份哈希 | 身份记录字段（schema/plugin/version/date/author/stamp/watermark/tools）按固定顺序组成 canonical JSON 后的 SHA-256（64 位十六进制） |
-| 工具哈希 | 每个工具对应实现模块文件的 SHA-256（19 个工具：`tools[]` 每项含 `name`、`module`、`sha256`）；同一模块供多个工具时哈希相同（如 `card.js` 供 `xcj_hand`/`xcj_take`/`xcj_link`） |
+| 工具哈希 | 每个工具对应实现模块文件的 SHA-256（20 个工具：`tools[]` 每项含 `name`、`module`、`sha256`）；同一模块供多个工具时哈希相同（如 `card.js` 供 `xcj_hand`/`xcj_take`/`xcj_link`） |
 
-- 面板（Plugins 里打开 dsh-xcj 详情页）在开关下面显示「作者身份验证」卡片：B站名（可点主页）、数字码、身份戳、水印和整份身份 SHA-256；下面折叠区「工具哈希」列出 19 个工具名、模块路径和各自 SHA-256。
+- 面板（Plugins 里打开 dsh-xcj 详情页）在开关下面显示「作者身份验证」卡片：B站名（可点主页）、数字码、身份戳、水印和整份身份 SHA-256；下面折叠区「工具哈希」列出 20 个工具名、模块路径和各自 SHA-256。
 - 同源路由：`GET /dsh-xcj/identity` 返回整份身份 JSON；`GET /dsh-xcj/settings/describe` 的 `value.identity` 也带同一份。`lib/identity.js` 是对外唯一的身份来源，`package.json` 的 `author` / `homepage` 与它一致。
 - 校验方法：取 `/dsh-xcj/identity` 的返回去掉 `hash` 字段，或直接跑：
 
@@ -195,9 +199,9 @@ cd <插件目录>\dsh-xcj
 node -e "import('./lib/identity.js').then(m=>{const i=m.buildIdentity(JSON.parse(require('fs').readFileSync('package.json','utf8')).version); console.log(i.hash.value); console.log(m.verifyIdentity(i));})"
 ```
 
-输出应与面板上的整份身份 SHA-256 完全一致（64 位小写十六进制）。改任意字段（名字、UID、版本、水印、身份戳、任意工具哈希）都会让旧哈希对不上。可用 `node test.mjs` 一键复核：它会逐个重算 19 个工具模块文件的 SHA-256，与身份记录里的 `tools[]` 比对。
+输出应与面板上的整份身份 SHA-256 完全一致（64 位小写十六进制）。改任意字段（名字、UID、版本、水印、身份戳、任意工具哈希）都会让旧哈希对不上。可用 `node test.mjs` 一键复核：它会逐个重算 20 个工具模块文件的 SHA-256，与身份记录里的 `tools[]` 比对。
 
-### 十九个工具对应的模块文件哈希（0.8.0 收尾）
+### 二十个工具对应的模块文件哈希（0.8.1 补接 0.7.9）
 
 | 工具 | 模块 | SHA-256（文件内容） |
 |---|---|---|
@@ -220,3 +224,5 @@ node -e "import('./lib/identity.js').then(m=>{const i=m.buildIdentity(JSON.parse
 | xcj_check4 | `lib/net.js` | `d8fd0818d8c74d2acc183ca50bc40fbfec7b459d1b7b437b617e10ee6fccdc8b` |
 | xcj_orphan | `lib/maint.js` | `1215c862d0c214c5d78d1c841e683cae079b7ae29121f9883f3a8e1745e9ebe9` |
 | xcj_decay | `lib/maint.js` | `1215c862d0c214c5d78d1c841e683cae079b7ae29121f9883f3a8e1745e9ebe9` |
+| xcj_deposit | `lib/deposit.js` | `1b00e5af4c38579cacbbde110bd9474eb8a3cc55c6e0975693c31cbe79c492e6` |
+

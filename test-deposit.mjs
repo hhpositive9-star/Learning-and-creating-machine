@@ -1,4 +1,4 @@
-// 0.7.9 自动沉淀提案独立回归（不碰受保护的 test.mjs；临时库，跑完清理）
+// 0.7.9 自动沉淀独立回归（常驻后；不碰受保护的 test.mjs；临时库，跑完清理）
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -60,12 +60,13 @@ try {
   const r5 = runDeposit({ root, window: "日记22:30", candidates: [base], costCny: 0.1, date: "2026-12-23" });
   const r6 = runDeposit({ root, window: "日记22:30", candidates: [base], costCny: 0.1, date: "2026-12-24" });
   const r7 = runDeposit({ root, window: "日记22:30", candidates: [base], costCny: 0.1, date: "2026-12-25" });
-  check("3天试跑：第2/3天过，第4天停", r5.ok && r6.ok && r6.trialDay === 3 && r7.ok === false && r7.code === "TRIAL_ENDED", JSON.stringify([r5.code, r6.code, r7.code]));
+  const r8 = runDeposit({ root, window: "日记22:30", candidates: [base], costCny: 0.1, date: "2026-12-26" });
+  check("常驻：第2/3/4/5天照常，不再有3天封顶", r5.ok && r6.ok && r6.trialDay === 3 && r7.ok && r7.trialDay === 4 && r8.ok && r8.trialDay === 5, JSON.stringify([r5.code, r6.code, r6.trialDay, r7, r8.code, r8.trialDay]));
   const led = readDepositLedger(root);
-  check("试跑账：列数与表头一致", led.rows.length === 4 && led.days.length === 3, JSON.stringify({ rows: led.rows.length, days: led.days.length }));
+  check("试跑账：列数与表头一致", led.rows.length === 6 && led.days.length === 5, JSON.stringify({ rows: led.rows.length, days: led.days.length }));
   const ev = evaluateDepositTrial(root);
-  check("试跑评估：天数/费用", ev.days === 3 && ev.candidates === 4 && Math.abs(ev.totalCost - 0.6) < 1e-9, JSON.stringify(ev));
-  check("上限常量", DEPOSIT_LIMITS.maxCandidates === 5 && DEPOSIT_LIMITS.maxRunCny === 0.5 && DEPOSIT_LIMITS.maxDayCny === 3 && DEPOSIT_LIMITS.trialDays === 3);
+  check("评估：天数/费用/无 withinTrial 旧字段", ev.days === 5 && ev.candidates === 6 && Math.abs(ev.totalCost - 0.8) < 1e-9 && !("withinTrial" in ev), JSON.stringify(ev));
+  check("上限常量：只留三条硬上限", DEPOSIT_LIMITS.maxCandidates === 5 && DEPOSIT_LIMITS.maxRunCny === 0.5 && DEPOSIT_LIMITS.maxDayCny === 3 && !("trialDays" in DEPOSIT_LIMITS));
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

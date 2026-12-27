@@ -857,7 +857,7 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
       "关不写前五重排规则"
     );
     check(
-      "index/client 0.7.10：接线 rerankTop5（Config/第六开关；工具仍 19 个）",
+      "index/client 0.7.10：接线 rerankTop5（Config/第六开关；工具 20 个）",
       indexSrc2.includes("rerankTop5: z.boolean()") &&
         indexSrc2.includes("rerankTop5: false") &&
         clientSrc2.includes('key: "rerankTop5"') &&
@@ -2099,7 +2099,7 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   );
   const indexSrc = readFileSync(new URL("./lib/index.js", import.meta.url), "utf8");
   check("identity：同源路由注册且 describe/mutate 下发 identity", indexSrc.includes('"/dsh-xcj/identity"') && indexSrc.includes("identity: IDENTITY"));
-  check("identity：身份记录带十九个工具的哈希", id.tools.length === 19 && id.tools.every((t) => /^xcj_[a-z0-9]+$/.test(t.name) && /^[0-9a-f]{64}$/.test(t.sha256)));
+  check("identity：身份记录带二十个工具的哈希", id.tools.length === 20 && id.tools.every((t) => /^xcj_[a-z0-9]+$/.test(t.name) && /^[0-9a-f]{64}$/.test(t.sha256)));
   check(
     "identity：每个工具哈希都对得上实现模块文件",
     id.tools.every((t) => {
