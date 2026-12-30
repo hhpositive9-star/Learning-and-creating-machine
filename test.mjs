@@ -1716,6 +1716,7 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   check("settings：只开补边只多补边一条", !linkText.includes("必须联网一次") && linkText.includes("就在同轮用 xcj_link 补一条边"));
   const bothText = usageRules({ netEachTurn: true, linkEachTurn: true });
   check("settings：全开两条都在", bothText.includes("必须联网一次") && bothText.includes("就在同轮用 xcj_link 补一条边"));
+  check("settings：补边规则写明 check4 只算联网、不挂补边", bothText.includes("xcj_check4 这类联网查询只算联网、不算用卡、不挂补边"));
   const composed = composePrompt("前\n{{USAGE_RULES}}\n后", { linkEachTurn: true });
   check("settings：composePrompt 替换占位", !composed.includes("{{USAGE_RULES}}") && composed.includes("就在同轮用 xcj_link 补一条边") && composed.includes("前\n") && composed.includes("\n后"));
 }
@@ -1743,7 +1744,11 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   check("guard：xcj_link 自身不算用卡", linkOnly.allow && linkOnly.state.pendingLink === false);
 
   const both = evaluateGuard(createGuardState(), "xcj_check4", { netEachTurn: true, linkEachTurn: true });
-  check("guard：check4 同时算联网和用卡", both.allow && both.state.netDone === true && both.state.pendingLink === true);
+  check("guard 0.8.7：check4 只算联网、不挂补边", both.allow && both.state.netDone === true && both.state.pendingLink === false);
+  const afterCheck4 = evaluateGuard(both.state, "xcj_lookup", { netEachTurn: true, linkEachTurn: true });
+  check("guard 0.8.7：check4 后可调下一个工具，不必凑边", afterCheck4.allow && afterCheck4.code === "" && afterCheck4.state.pendingLink === true);
+  const check4LinkOnly = evaluateGuard(createGuardState(), "xcj_check4", { linkEachTurn: true });
+  check("guard 0.8.7：只开补边时 check4 也不挂补边", check4LinkOnly.allow && check4LinkOnly.state.pendingLink === false);
   const off = evaluateGuard(createGuardState(), "xcj_ledger", {});
   check("guard：两开关关全放行", off.allow && off.state.netDone === false && off.state.pendingLink === false);
   const searchOnly = evaluateGuard(createGuardState(), "web_search", { netEachTurn: true, linkEachTurn: true });
