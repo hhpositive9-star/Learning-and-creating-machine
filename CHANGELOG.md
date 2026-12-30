@@ -10,43 +10,42 @@
 - 不新建 `v0.8.5/` 快照，仓库根即当前可安装版本。七套回归：`test.mjs` 397/0、`test-library.mjs` 49/0、`test-client-panel.mjs` 7/7、`test-deposit.mjs` 16/0、`test-temporal.mjs` 31/0、`test-totalroot.mjs` PASS 5 checks、`test-semantic.mjs` 7/0。
 
 ## 0.8.4（2026-12-30）· 取用留痕 xcj_use + 图书馆逐层钻取 + 多根检索 + 科普简介重写
-- 0.8.4：新增第 21 个工具 `xcj_use`（取用留痕：谁取／取哪件／用在哪／结果；写 `00-造-台账-取用.tsv`，自动补日期，只追加、不改旧行、写前留底）；`xcj_lookup` 尾注取用统计；`xcj_doctor` 增加只读取用账统计；多根检索默认覆盖总馆三根；`xcj_init` 种子与 `identity` 同步。用户 m11088 批准 self-apply；七套测试全绿（397/0、49/0、7/7、16/0、31/0、5 checks、7/0）。
+- 0.8.4：新增第 21 个工具 `xcj_use`（取用留痕：谁取／取哪件／用在哪／结果；写 `00-造-台账-取用.tsv`，自动补日期，只追加、不改旧行、写前留底）；`xcj_lookup` 尾注取用统计；`xcj_doctor` 增加只读取用账统计；多根检索默认覆盖总馆三根；`xcj_init` 种子与 `identity` 同步。七套测试全绿（397/0、49/0、7/7、16/0、31/0、5 checks、7/0）。
 - 0.8.3：图书馆只读面板逐层钻取（总览→书→层→卡／笔记原文），非 GET 返回 405；客户端源文件同步。
 - 0.8.2.1：增量读法热修（`increment` 与 `dedup.increment` 等价、`xcj_hand` 可带 `author`）；0.8.2：兼容 DSH 0.4.0-rc.1 系列宿主接口。
 - 整理补丁：`scripts/self-apply.mjs` 支持 git C 风格引号中文路径解码（修 `manifest`／`backup`／`--revert`）；去掉根 `package.json` 多余的 `repository.directory`；文档与测试同步。
 - 对外说明重写：`README.md` 改成通俗的「功能／解决什么问题／适合谁」；新增 `项目简介.md`（「你攒下的，不会白攒」与刷子比喻）；原技术长文移到 `使用说明-技术参考.md`。历史 5 份发布说明的 13 处本机路径已改为通用占位，新增 0.8.4 发布说明与 `v0.8.4/` 快照，版本号统一为 0.8.4。
-- 本次同步到 Gitee `origin/master`；npm 未发布。
 
 ## 0.8.2（2026-12-28）· 兼容 DSH 0.4.0-rc.1 + 自动沉淀入包（含 0.8.1）
 - 0.8.2：兼容 DSH 0.4.0-rc.1——`engines.dsh` 与 `@deepseek-ai/dsh-tools` peer 范围放宽为 `^0.3.0-rc.1 || ^0.4.0-rc.1`（`295c3d4`）；对照 0.4.0 升级指南核过所用宿主接口仍在；六套测试全绿；重启加载实测 version 0.8.2、enabled/installed true、无 error。
 - 0.8.1：把 0.7.9 自动沉淀（`xcj_deposit`）从试跑原型接成第二十个工具（`f869c16`），去掉试跑封顶转常驻；3 天试跑 12-22～12-24，12-25 判决 13 条（11 卡＋2 弃）；`test-deposit.mjs` 16/0，`test.mjs` 372/0。
 - 同包带入 0.8.0 图书馆只读面板与 0.8.0 热修（e551edf ListBox→div）、0.7.10 提示词层 rerankTop5（默认关）。
-- 发布仓根目录同步 0.8.2 源码、新增 `v0.8.2/` 快照（52 文件）与 0.8.2 发布包；README/package 同步（根 package 0.8.2，不带 repository.directory）；用户 m24499 指令验证并推送 Gitee；npm 未发布。
+- 新增 `v0.8.2/` 快照（52 文件）与 0.8.2 发布包；README/package 同版 0.8.2。
 
 ## 0.8.0（2026-12-25）· 图书馆只读面板 v1 + ListBox 热修
 - 新增 `lib/library.js`、同源只读路由 `GET /dsh-xcj/library/overview`（非 GET 返回 405）、插件详情页「图书馆（只读）」区块：总览／卡片书架／笔记／日记四个只读切换按钮＋刷新；现场从库文件派生卡片张数/分组/卡种、文科/理科篇数、日记篇数、借书账条数、最近改动；只读，不写不改不删，不碰 3D/图谱；19 个工具不变。
 - 0.8.0 热修（`e551edf`）：LibraryPanel 列表容器把样式对象误当 React 元素类型（`h(listBox, …)`）导致平台更新后详情页面板整块消失；改用 `div` 容器并新增 `test-client-panel.mjs`（6/6）。
 - 同包带入 0.7.10 提示词层「前五重排」第六开关 `rerankTop5`（默认关；hybrid 前 5 固定集合只由平台大模型重排、只改顺序、0 命中不调模型、超时/超预算/离线退回原序并逐次记账；不改 19 个工具、不加依赖、不另调模型服务）。0.7.9 自动沉淀原型不在运行链路（由日记窗试跑，冻结）。
 - 验证：`node test.mjs` 372 过 / 0 败；`test-client-panel.mjs` 6/6；`test-deposit.mjs` 16/0；`test-semantic.mjs` 7/0；`test-library.mjs` 20/0；`test-temporal.mjs` 31/0。
-- 发布仓根目录同步插件源码、新增 `v0.8.0/` 快照与 `发布说明/发布说明-0.8.0.md`；身份哈希（0.8.0）`be5b3964e86f6ba503a9eddf6d78f2efa03900bebfe99d900e5faf082081ebc8`（19 工具模块哈希未变）。用户 m18228 指令验证并推送 Gitee；npm 未发布。
+- 新增 `v0.8.0/` 快照与 `发布说明/发布说明-0.8.0.md`；19 工具模块哈希未变。
 
 ## 0.7.8（2026-12-22）· 记忆检索步2：时序关系表
 - 新增可选库根 `00-关系-时序.tsv`（关系号／日期／源卡/条目／关系／目标／证据／谁判／状态）：只做人工或提案登记，不批量改老卡，不动 `00-边表.tsv` 表头。
 - 新增 `lib/temporal.js` 与 `scripts/temporal.mjs`（只读解析、方向判定、查询；缺表按 0 条处理，坏表 fail-closed）。三件旧事回放（撤旧 2B 改口、版权人改写、`methodGate` `worth=不做` 判停）都能查出当前有效结论与旧结论去处；`node test-temporal.mjs` 31 过 / 0 败，`node test.mjs` 369 过 / 0 败。
-- 版本号升 0.7.8：`package.json`（插件仓 `repository.directory` 为 `v0.7.8`）；桌面仓新增 `v0.7.8/` 快照；README 补 0.7.8 条目、安装示例与哈希表标题更新；身份哈希随版本号重算为 `22effe38c8d56b6c1ac36ae9e7cb6bf487fd333744aee502672903083b854ca6`。
-- 应用自改提案 `00-自改提案/0.7.8-closure-readme-version-20261222`（用户 m14025「步2先收尾，验证通过再向我报告」）；按 m13112 未说「推」前只做本地收尾，不推远端、不发版；插件仓本地提交 `4630fd7`。
+- 版本号升 0.7.8：`package.json`（插件仓 `repository.directory` 为 `v0.7.8`）；新增 `v0.7.8/` 快照；README 补 0.7.8 条目、安装示例与哈希表标题更新；身份哈希随版本号重算为 `22effe38c8d56b6c1ac36ae9e7cb6bf487fd333744aee502672903083b854ca6`。
+- 应用 0.7.8 自改提案（`00-自改提案/0.7.8-closure-readme-version-20261222`）。
 - 基线重登 28 个，sha256 `d4d2ce7927242ef06b3233faadf8a7b1928b0fdb055381332f6ab94a576c0a50`；`--check` 一致 28 / 0 差异。
 
 ## 0.7.7.3（2026-12-21）· schedule 稳定口径热修
 - `scripts/protected-hash.mjs` 的 `stableScheduleBuffer` 从 record 排除运行态 `scheduledAt`，投影标记升 `schedule-stable-v2`；定时窗运行后 schedule.json 排期推进不再误报 CHANGED，改 prompt/rrule/title/target 仍红。
-- 回归更新：`record.scheduledAt` 推进不误红；`node test.mjs` 369 过 / 0 败；热修包内版本号仍 0.7.7；本地提交 `dbba6c6`（当时未推；随 0.7.8 收尾进入桌面镜像）。
+- 回归更新：`record.scheduledAt` 推进不误红；`node test.mjs` 369 过 / 0 败；热修包内版本号仍 0.7.7。
 
 ## 0.7.7.2（2026-12-21）· 基线入保护清单 + 跳过自身对账 + 插件仓目录字段
 - `00-RSI-受保护文件清单.tsv` 增加基线文件 `00-RSI-受保护文件基线.tsv`（受保护文件哈希基线自身；防止智能体自改基线掩盖受保护文件改动）。
 - `scripts/protected-hash.mjs` 对账时跳过基线自身（不能哈希自己；基线完整性靠 `--expected-baseline-hash` 外层锚或仓库历史验证），并新增回归测试：清单里写有基线时 `--init`/`--check` 均正常、`new 0`。
 - 插件仓 `package.json` 的 `repository.directory` 从 `v0.7.6` 改正为 `v0.7.7`；根目录安装包仍不带 `directory`。
 - 本机基线重建为 28 个，sha256 `1e87f6404f64a7d168de011e58287c7cdd115308c2c4c3b8f7d37cf79147de18`；`--check` 一致 28 / 0 差异。测试 **369 过 / 0 败**；包内版本号仍 0.7.7（热修不改 package 版本）。
-- 用户 m12890 批准的提案：`00-自改提案/0.7.7.2-baseline-list-pkgdir-20261221` 与 `0.7.7.2-baseline-to-rsi-list-20261221`。
+- 提案：`00-自改提案/0.7.7.2-baseline-list-pkgdir-20261221` 与 `0.7.7.2-baseline-to-rsi-list-20261221`。
 - 已知边界：`schedule.json` 的 `record.scheduledAt` 是运行态字段，会随后续排期推进；若在定时任务跑过之后对账，仍可能报 CHANGED（待下一版从稳定口径排除）。
 
 ## 0.7.7.1（2026-12-21）· 自改闸热修：流合并 + 内置保护 + 基线稳定口径
@@ -54,7 +53,7 @@
 - 内置受保护名单并进哈希对账：`lib/selfguard.js` 导出 `BUILTIN_PROTECTED_RELS`（package.json、cordis.patch.yml、test.mjs、README.md、lib/guard.js、lib/selfguard.js、lib/settings.js、lib/index.js、lib/client.js、lib/identity.js），运行期自改闸与 `scripts/protected-hash.mjs` 共用一份；对账自动并入内置 10 项 + 库 `00-RSI-受保护文件清单.tsv`（去重后本机 28 个），不需要改受保护清单。
 - `schedule.json` 改用稳定字段口径：只哈希 `record` 全字段 + `target`（键排序规范化），忽略宿主更新时变的 `lastDelivery`/`deliveryHistory`/`involvedSessionIds`/`updatedAt`/`status`；基线表加口径列（full / stable:record,target），改 prompt/record 仍报 CHANGED。
 - 本机基线重建为 28 个，sha256 `d52e7cb2e3f52bef814d803c31fc6dac819cf52424cf2a422a38d1e83f0c5f54`；`--check` 一致 28 / 0 差异。
-- 应用自改提案 `00-自改提案/0.7.7.1-selfgate-hash-fix-20261221`（用户 m12597 批准）。变更文件：`lib/selfguard.js`、`lib/index.js`、`scripts/protected-hash.mjs`、`test.mjs`、`README.md`。
+- 应用自改提案 `00-自改提案/0.7.7.1-selfgate-hash-fix-20261221`。变更文件：`lib/selfguard.js`、`lib/index.js`、`scripts/protected-hash.mjs`、`test.mjs`、`README.md`。
 - 工具仍 19 个，面板 5 个开关不变；测试 **368 过 / 0 败**；19 工具模块哈希与身份哈希未变；包内版本号仍 0.7.7（热修不改 package.json 版本，zip 文件名用 0.7.7.1）。
 
 ## 0.7.7（2026-12-21）· 自改闸只认写入目标 + 受保护文件哈希对账
@@ -62,7 +61,7 @@
 - 正文／备注／`-Value` 里提到受保护完整路径不再误拦；`git apply --check ...; node test.mjs` 不再被当写 test.mjs。取不到目标字段且有写信号时退回全文保守扫描；真写受保护文件仍返回 `PROTECTED_WRITE`。
 - 新增 `scripts/protected-hash.mjs`：`--init [--force]` 读 `00-RSI-受保护文件清单.tsv` 写 `00-RSI-受保护文件基线.tsv`（路径/sha256/字节/登记时间，写前留 .bak）；`--check` 对账报 CHANGED/MISSING/NEW/STALE 与统计，退出 0/1/2，`--expected-baseline-hash` 可锚定基线本身。
 - 本机已建基线：25 个受保护文件，基线 sha256 `3a4ba03aa2736ea2cda17499ded68cbb329446dc6d4f0dba8c4ff1044173e8e2`；`--check` 一致。
-- 应用自改提案 `00-自改提案/0.7.7-selfgate-target-hash-20261221`（用户 m12395 批准）。变更文件：`lib/selfguard.js`、`scripts/protected-hash.mjs`（新增）、`test.mjs`、`package.json`、`README.md`。
+- 应用自改提案 `00-自改提案/0.7.7-selfgate-target-hash-20261221`。变更文件：`lib/selfguard.js`、`scripts/protected-hash.mjs`（新增）、`test.mjs`、`package.json`、`README.md`。
 - 工具仍 19 个，面板 5 个开关不变；测试 **361 过 / 0 败**。
 
 ## 0.7.6（2026-12-21）· 硬闸熔断与自改闸误报修复
