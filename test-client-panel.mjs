@@ -17,12 +17,16 @@ const data = {
   diaries: [{ name: '2026-12-24.md', date: '2026-12-24', bytes: 1024 }],
 };
 
-function renderWith(tab, payload) {
-  const patched = source.replace(
-    'data: null, tab: "overview", tick: 0 });',
-    'data: ' + JSON.stringify(payload) + ', tab: ' + JSON.stringify(tab) + ', tick: 0 });'
+function renderWith(tab, payload, extraState) {
+  let patched = source.replace(/\bdata: null,(\s*)tab: "overview",/, (m, ws) =>
+    'data: ' + JSON.stringify(payload) + ',' + ws + 'tab: ' + JSON.stringify(tab) + ','
   );
   if (patched === source) throw new Error('could not find LibraryPanel initial state');
+  if (extraState && extraState.cardKind) {
+    const reCardKind = /\n        cardKind: "",(\r?\n)        preview: null,/;
+    if (!reCardKind.test(patched)) throw new Error('could not find cardKind initial state');
+    patched = patched.replace(reCardKind, (m, eol) => '\n        cardKind: ' + JSON.stringify(extraState.cardKind) + ',' + eol + '        preview: null,');
+  }
   let Panel;
   const React = {
     Fragment: Symbol('Fragment'),
@@ -58,4 +62,5 @@ for (const tab of ['overview', 'cards', 'notes', 'diaries']) {
 }
 total++; renderWith('overview', { exists: false, root: 'D:/missing' }); pass++;
 total++; renderWith('overview', { exists: true }); pass++;
+total++; const nf = renderWith('cards', data, { cardKind: '形卡' }); if (!(nf > 100)) throw new Error('empty filtered render'); pass++;
 console.log('test-client-panel: ' + pass + '/' + total + ' OK');

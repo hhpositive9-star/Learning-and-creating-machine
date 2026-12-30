@@ -1,9 +1,9 @@
-// dsh-xcj 0.8.0 图书馆只读总览自测（不依赖真实库；不写库文件）
+// dsh-xcj 0.8.1 图书馆只读总览＋钻取自测（不依赖真实库；不写库文件）
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { summarizeLibrary, resolveDiaryDir, countBorrowRows } from "./lib/library.js";
+import { summarizeLibrary, resolveDiaryDir, countBorrowRows, listLibraryDir, readLibraryItem } from "./lib/library.js";
 
 let pass = 0;
 let fail = 0;
@@ -88,6 +88,58 @@ try {
   check("客户端：四个切换按钮齐全", ["总览", "卡片书架", "笔记", "日记"].every((x) => clientSrc.includes('label: "' + x + '"')) && clientSrc.includes('"data-xcj-library": "1"'));
   check("客户端：LibraryPanel 只走 GET /overview，不调 mutate", /async function callLibraryOverview\(\)[\s\S]*?method: "GET"/.test(clientSrc) && !clientSrc.slice(clientSrc.indexOf("function LibraryPanel"), clientSrc.indexOf("function Panel")).includes("mutate"));
   check("lib/library.js：只读（无写盘 API）", !/\b(writeFileSync|writeFile|appendFileSync|appendFile|mkdirSync|rmSync|renameSync|unlinkSync|copyFileSync)\b/.test(libSrc));
+
+  // 0.8.1：只读钻取与原文预览
+  write(path.join(root, "30-文科", "大-篇.md"), "x".repeat(70000));
+  const drillBefore = snapshot(base);
+  const cRoot = listLibraryDir(root, "cards", "");
+  check("钻取·卡区根：列出书架区并计数", cRoot.ok === true && cRoot.isRoot === true && cRoot.dirs.some((d) => d.name === "10-各书" && d.count === 2) && cRoot.dirs.some((d) => d.name === "00-可搬" && d.count === 1), JSON.stringify(cRoot.dirs));
+  const cDeep = listLibraryDir(root, "cards", "10-各书/书A/06-场卡");
+  check("钻取·卡目录：只列真卡并带 kind", cDeep.ok === true && cDeep.items.length === 2 && cDeep.items.every((i) => i.kind === "场卡") && cDeep.items.some((i) => i.rel.endsWith("场-01.md")), JSON.stringify(cDeep.items));
+  check("钻取·卡目录：不列 00-目录 / README / _草稿", !cDeep.items.some((i) => /00-目录|README/.test(i.name)) && !cRoot.dirs.some((d) => d.name === "_草稿"));
+  const wRoot = listLibraryDir(root, "wenke", "");
+  check("钻取·文科根：只列笔记不列 00-/README/_ 目录", wRoot.ok === true && wRoot.items.some((i) => i.name === "笔记-一.md") && !wRoot.items.some((i) => i.name === "00-口径.md") && !wRoot.dirs.some((d) => d.name === "_旧"), JSON.stringify(wRoot));
+  const lRoot = listLibraryDir(root, "like", "");
+  check("钻取·理科根：列论文", lRoot.ok === true && lRoot.items.length === 1 && lRoot.items[0].name === "论文-一.md");
+  const dRoot = listLibraryDir(root, "diary", "");
+  check("钻取·日记根：只列 YYYY-MM-DD.md", dRoot.ok === true && dRoot.items.length === 2 && dRoot.items.every((i) => /^\d{4}-\d{2}-\d{2}\.md$/.test(i.name)));
+
+  const pvCard = readLibraryItem(root, "cards", "10-各书/书A/06-场卡/场-01.md");
+  check("原文·卡：返回只读原文与元信息", pvCard.ok === true && pvCard.content === "卡一\n" && pvCard.title === "场-01" && pvCard.truncated === false && pvCard.path.startsWith(path.resolve(root)), JSON.stringify({ ok: pvCard.ok, title: pvCard.title }));
+  const pvNote = readLibraryItem(root, "wenke", "笔记-一.md");
+  check("原文·笔记：返回只读原文", pvNote.ok === true && pvNote.content === "文科\n");
+  const pvDiary = readLibraryItem(root, "diary", "2026-12-21.md");
+  check("原文·日记：返回只读原文", pvDiary.ok === true && pvDiary.content === "日记一\n");
+  const pvBig = readLibraryItem(root, "wenke", "大-篇.md");
+  check("原文·截断：大文件只回前 64 KiB 并标 truncated", pvBig.ok === true && pvBig.truncated === true && pvBig.bytes === 70000 && pvBig.content.length === 65536 && pvBig.maxBytes === 65536, JSON.stringify({ len: pvBig.content && pvBig.content.length, truncated: pvBig.truncated }));
+
+  check("钻取·防穿越：列表 ../ 拒绝", listLibraryDir(root, "cards", "../30-文科").ok === false && listLibraryDir(root, "cards", "../30-文科").error.includes("越界"));
+  check("钻取·防穿越：原文 ../ 拒绝", readLibraryItem(root, "cards", "../30-文科/笔记-一.md").ok === false);
+  check("钻取·防穿越：原文绝对路径拒绝", readLibraryItem(root, "cards", path.join(root, "30-文科", "笔记-一.md")).ok === false);
+  check("钻取·防穿越：反斜杠 ../ 归一后拒绝", listLibraryDir(root, "like", "..\\..\\15-卡包").ok === false);
+  check("钻取·错误：未知分区 / 不存在 / 目录当条目 / 非合法文件均 ok:false", listLibraryDir(root, "nope", "").ok === false && readLibraryItem(root, "wenke", "不存在.md").ok === false && readLibraryItem(root, "cards", "10-各书").ok === false && readLibraryItem(root, "wenke", "00-口径.md").ok === false && readLibraryItem(root, "cards", "10-各书/书A/06-场卡/00-目录.md").ok === false);
+  const drillAfter = snapshot(base);
+  check("钻取·只读：目录列表与读原文后文件快照一致", drillBefore === drillAfter);
+  check("服务端 0.8.1：GET /list /item 路由与 405 守卫", indexSrc.includes('"/dsh-xcj/library/list"') && indexSrc.includes('"/dsh-xcj/library/item"') && indexSrc.includes("listLibraryDir(pickRoot({})") && indexSrc.includes("readLibraryItem(pickRoot({})"));
+  check("客户端 0.8.1：钻取入口/面包屑/返回/分类筛选/只读预览齐全", ["callLibraryList", "callLibraryItem", '"data-lib-crumb"', '"data-lib-up"', '"data-lib-dir"', '"data-lib-item"', '"data-lib-preview"', '"data-lib-back"', '"data-lib-kind"', '"data-lib-area"', '"data-lib-diary"', '"data-lib-content"'].every((x) => clientSrc.includes(x)));
+  check("客户端 0.8.1：LibraryPanel 无写请求、无 mutate", !clientSrc.slice(clientSrc.indexOf("function LibraryPanel"), clientSrc.indexOf("function Panel")).includes("mutate") && !/method: "(POST|PUT|DELETE|PATCH)"/.test(clientSrc.slice(clientSrc.indexOf("async function callLibraryRead"), clientSrc.indexOf("const ROWS = ["))));
+  check("lib/library.js 0.8.1：只读钻取无写盘 API", !/\b(writeFileSync|writeFile|appendFileSync|appendFile|mkdirSync|rmSync|renameSync|unlinkSync|copyFileSync|createWriteStream)\b/.test(libSrc));
+  // 2026-12-30：全馆/子树卡片分类递归筛选（只读）
+  const kField = listLibraryDir(root, "cards", "", { cardKind: "场卡" });
+  check("分类·全馆：场卡跨目录筛出 2 张且不带目录", kField.ok === true && kField.filtered === true && kField.kind === "场卡" && kField.items.length === 2 && kField.items.every((i) => i.kind === "场卡" && i.rel.includes("/06-场卡/")) && kField.dirs.length === 0 && kField.total === 2, JSON.stringify(kField));
+  const kPeople = listLibraryDir(root, "cards", "", { cardKind: "人物卡" });
+  check("分类·全馆：人物卡筛出 1 张", kPeople.ok === true && kPeople.items.length === 1 && kPeople.items[0].name === "人物-甲.md");
+  const kNone = listLibraryDir(root, "cards", "", { cardKind: "不存在的卡种" });
+  check("分类·全馆：无此卡种返回 0 张不报错", kNone.ok === true && kNone.items.length === 0 && kNone.total === 0);
+  const kSub = listLibraryDir(root, "cards", "10-各书", { cardKind: "场卡" });
+  check("分类·子目录：只在子目录内递归筛", kSub.ok === true && kSub.items.length === 2 && kSub.items.every((i) => i.rel.startsWith("10-各书/")));
+  const kNotes = listLibraryDir(root, "wenke", "", { cardKind: "场卡" });
+  check("分类·非卡片区：忽略 cardKind 正常列目录", kNotes.ok === true && kNotes.items.length === 2 && kNotes.filtered === false && kNotes.items.some((i) => i.name === "笔记-一.md"));
+  const kindMap = new Map(s.kindCounts.map((k) => [k.kind, k.count]));
+  check("分类·对账：全馆各卡种筛选数与总览 kindCounts 一致", [...kindMap.keys()].every((k) => listLibraryDir(root, "cards", "", { cardKind: k }).total === kindMap.get(k)));
+  check("分类·只读：全馆筛选前后快照一致", snapshot(base) === drillAfter);
+  check("服务端 0.8.4 整理：/list 透传 kind 且仅卡片区", indexSrc.includes("kind: (u.searchParams.get(\"kind\") || \"\").trim()") && indexSrc.includes("cardKind: q.area === \"cards\" ? q.kind : \"\""));
+  check("客户端 0.8.4 整理：cardKind 进依赖与服务端查询、无局部过滤", clientSrc.includes("state.notesArea, state.cardKind, state.tick") && clientSrc.includes("callLibraryList(area, state.path, state.tab === \"cards\" ? state.cardKind : \"\")") && !clientSrc.includes("items = items.filter((it) => it.kind === state.cardKind)") && clientSrc.includes('"data-lib-filter"'));
 } finally {
   fs.rmSync(base, { recursive: true, force: true });
 }

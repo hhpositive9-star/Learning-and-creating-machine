@@ -7,7 +7,7 @@
 
 ## 一、它是什么、不是什么
 
-学创机（XCJ）是运行在 DeepSeek Harness（DSH）宿主里的一个插件，把「学习与创造机」的流程装成二十个可调用工具（`xcj_init`、`xcj_lookup`、`xcj_hand`、`xcj_take`、`xcj_ledger`、`xcj_doctor`、`xcj_link`、`xcj_borrow`、`xcj_patrol`、`xcj_grow`、`xcj_run`、`xcj_gate`、`xcj_move`、`xcj_level`、`xcj_up`、`xcj_two`、`xcj_check4`、`xcj_orphan`、`xcj_decay`、`xcj_deposit`）。
+学创机（XCJ）是运行在 DeepSeek Harness（DSH）宿主里的一个插件，把「学习与创造机」的流程装成二十一个可调用工具（`xcj_init`、`xcj_lookup`、`xcj_hand`、`xcj_take`、`xcj_ledger`、`xcj_use`、`xcj_doctor`、`xcj_link`、`xcj_borrow`、`xcj_patrol`、`xcj_grow`、`xcj_run`、`xcj_gate`、`xcj_move`、`xcj_level`、`xcj_up`、`xcj_two`、`xcj_check4`、`xcj_orphan`、`xcj_decay`、`xcj_deposit`）。
 
 - 它会按工具调用的指令读写你指定的「学创机根目录」（下称 root）：建目录树、写卡、记账、追加边表、复制进料、改卡尾、写备份与日志。
 - 它**不是**独立应用，没有 DSH 宿主就跑不了；它**不是**杀毒软件、权限沙箱或数据保护产品，也不替你判断内容对不对、该不该收。

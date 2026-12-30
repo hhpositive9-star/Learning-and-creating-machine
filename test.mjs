@@ -152,7 +152,7 @@ const act = searchFiles(files, KIT_ROOT, ["00-动作层"], 5);
 check("动作层被引到", act.results[0].count > 0, `count=${act.results[0].count}`);
 
 // ── 记账（ledger.js）：不碰真账，在临时目录里造两本假账 ──
-import { appendRow, nextSeq } from "./lib/ledger.js";
+import { appendRow, nextSeq, recordUse } from "./lib/ledger.js";
 import { doctor } from "./lib/doctor.js";
 import { createTree } from "./lib/init.js";
 import { formatHand, writeTake, writeLink } from "./lib/card.js";
@@ -1127,6 +1127,29 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   }, { intakeGate: true });
   check("take：重复但有增量＋双门齐 → 写新卡", incTake.written === true && incTake.duplicate === false && existsSync(incTake.file), JSON.stringify(incTake));
 
+  // 0.8.2.1 · 增量读法统一：dedup.increment 与顶层 increment 等价（控卡位 m00562 批）。
+  const dupNestedOnly = writeTake(wroot, {
+    ...wFields(),
+    file: "嵌套增量无顶层卡.md",
+    dedup: { query: "重复测试", inside: { files: 10, hits: 1 }, outside: { ok: 2, total: 2, hits: 1 }, relation: "部分重叠", increment: "无" },
+  });
+  check("take：只给 dedup.increment 且是空话 → 仍判重复无增量、不建新卡", dupNestedOnly.duplicate === true && dupNestedOnly.written === false && !existsSync(join(wroot, "15-卡包", "01-跨书卡", "嵌套增量无顶层卡.md")), JSON.stringify(dupNestedOnly));
+  const incNested = writeTake(wroot, {
+    ...wFields(),
+    file: "嵌套增量有字卡.md",
+    dedup: { query: "重复测试", inside: { files: 10, hits: 1 }, outside: { ok: 2, total: 2, hits: 1 }, relation: "部分重叠", increment: "把旧卡接到新场景的输入上，多了一条本地适配步骤" },
+    practice: { type: "real", who: "测试者", when: "2026-12-28", result: "按新适配步骤用了一次" },
+  }, { intakeGate: true });
+  check(
+    "take：只给 dedup.increment 有字 → 不判重复、建新卡，且增量写进卡面",
+    incNested.written === true && incNested.duplicate === false && existsSync(incNested.file) && readFileSync(incNested.file, "utf8").includes("- 增量：把旧卡接到新场景的输入上，多了一条本地适配步骤"),
+    JSON.stringify(incNested)
+  );
+  const cNested = checkCreation({ ...baseCard(), increment: undefined, dedup: { query: "重复测试", inside: { files: 10, hits: 1 }, outside: { ok: 2, total: 2, hits: 1 }, relation: "重复", increment: "本地新条件" } });
+  check("creation：只给 dedup.increment 有字 → 不再判 duplicate、缺项不报 increment", cNested.duplicate === false && !cNested.missing.some((x) => x.includes("increment")), JSON.stringify(cNested));
+  const cNestedEmpty = checkCreation({ ...baseCard(), increment: undefined, dedup: { query: "重复测试", inside: { files: 10, hits: 1 }, outside: { ok: 2, total: 2, hits: 1 }, relation: "重复", increment: "无" } });
+  check("creation：dedup.increment 是空话 → 仍 duplicate 且缺 increment", cNestedEmpty.duplicate === true && cNestedEmpty.missing.some((x) => x.includes("increment")), JSON.stringify(cNestedEmpty));
+
   const rroot2 = makeTmp("dsn-xcj-run-creation-");
   createTree(rroot2);
   const rr1 = runStep(rroot2, { stage: "入库", card: { judged: true, judge: "判者乙" } });
@@ -1904,6 +1927,22 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
     })()
   );
   check(
+    "selfguard：parsePatchFiles 解码 git C 引号的中文路径",
+    (() => {
+      const fs = parsePatchFiles("+++ \"b/15-\\345\\215\\241\\345\\214\\205/00-\\347\\252\\227\\350\\247\\204.md\"\n");
+      return fs.length === 1 && fs[0] === "15-卡包/00-窗规.md";
+    })()
+  );
+  check(
+    "selfguard：parsePatchFiles 解码引号/反斜杠并保留普通空格路径",
+    (() => {
+      const quoted = "+++ \"b/a \\\"quoted\\\" \\\\back.md\"\n";
+      const plain = "+++ b/plain file.md\n";
+      const fs = parsePatchFiles(quoted + plain);
+      return fs.length === 2 && fs[0] === 'a "quoted" \\back.md' && fs[1] === "plain file.md";
+    })()
+  );
+  check(
     "selfguard：README/package 改动同样受保护",
     sg({ args: { file_path: "D:\\DshData\\插件\\dsh-xcj\\README.md" } }).allow === false &&
       sg({ args: { file_path: "D:\\DshData\\插件\\dsh-xcj\\package.json" } }).allow === false
@@ -2099,7 +2138,7 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   );
   const indexSrc = readFileSync(new URL("./lib/index.js", import.meta.url), "utf8");
   check("identity：同源路由注册且 describe/mutate 下发 identity", indexSrc.includes('"/dsh-xcj/identity"') && indexSrc.includes("identity: IDENTITY"));
-  check("identity：身份记录带二十个工具的哈希", id.tools.length === 20 && id.tools.every((t) => /^xcj_[a-z0-9]+$/.test(t.name) && /^[0-9a-f]{64}$/.test(t.sha256)));
+  check("identity：身份记录带二十一个工具的哈希", id.tools.length === 21 && id.tools.every((t) => /^xcj_[a-z0-9]+$/.test(t.name) && /^[0-9a-f]{64}$/.test(t.sha256)));
   check(
     "identity：每个工具哈希都对得上实现模块文件",
     id.tools.every((t) => {
@@ -2167,6 +2206,119 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   writeFileSync(join(sroot, ".xcj-index", "broken.sqlite"), "not sqlite", "utf8");
   const h5 = await searchHybrid({ root: sroot, terms: ["统一口径"], limit: 5, indexFile: join(sroot, ".xcj-index", "broken.sqlite") });
   check("searchindex：坏索引返回 ok:false 可回退", h5.ok === false && typeof h5.reason === "string");
+}
+
+// ── 0.8.4 取用留痕：xcj_use / lookup 尾注 / doctor 只读计数 ──
+{
+  const uroot = makeTmp("dsn-xcj-use-");
+  const uUse = join(uroot, "00-造-台账-取用.tsv");
+  const uSample = join(uroot, "00-造-样本账.tsv");
+  const uOut = join(uroot, "00-产出账.md");
+  const uEdge = join(uroot, "00-边表.tsv");
+  const U_HEAD = "日期\t谁取\t取哪件\t用在哪\t结果\n";
+  writeFileSync(uUse, U_HEAD, "utf8");
+  writeFileSync(uSample, "编号\t日期\t文件\n", "utf8");
+  writeFileSync(uOut, "# 产出账\n\n| 日期 | 哪一件 | 用在哪（具体到动作） | 结果 | 坑 |\n|---|---|---|---|---|\n", "utf8");
+  writeFileSync(uEdge, "源\t目标\t为什么连\t哪次走过\n", "utf8");
+  const beforeOthers = [uSample, uOut, uEdge].map((f) => readFileSync(f));
+  const addedUse = recordUse(uroot, { 谁取: "月月", 取哪件: "15-卡包/01-跨书卡/卡-测试.md", 用在哪: "0.8.4 测试：用例一", 结果: "记上一行" });
+  const useRows = readFileSync(uUse, "utf8").trim().split(/\r?\n/);
+  const cols = useRows[useRows.length - 1].split("\t");
+  check("use：合法调用追加一行且五列齐全", addedUse.rowNo === 2 && cols.length === 5 && cols[1] === "月月" && cols[2] === "15-卡包/01-跨书卡/卡-测试.md" && cols[3] === "0.8.4 测试：用例一" && cols[4] === "记上一行", cols.join(" | "));
+  check("use：日期自动 YYYY-MM-DD HH:MM", /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(cols[0]), cols[0]);
+  check("use：写前留底存在且是改前内容", existsSync(addedUse.backup) && readFileSync(addedUse.backup, "utf8") === U_HEAD, addedUse.backup);
+  check("use：只写取用账，样本账/产出账/边表字节不变", [uSample, uOut, uEdge].every((f, i) => readFileSync(f).equals(beforeOthers[i])));
+
+  const snapshot = readFileSync(uUse);
+  const tryUse = (fields) => {
+    try {
+      recordUse(uroot, fields);
+      return "";
+    } catch (e) {
+      return e.message;
+    }
+  };
+  const missMsg = tryUse({ 谁取: "月月", 取哪件: "卡", 用在哪: "测试", 结果: "" });
+  check("use：缺必填拒写且账字节不变", /必填/.test(missMsg) && readFileSync(uUse).equals(snapshot), missMsg.split("\n")[0]);
+  const tabMsg = tryUse({ 谁取: "月月", 取哪件: "卡\t件", 用在哪: "测试", 结果: "x" });
+  check("use：含制表符拒写且账字节不变", /制表符|换行/.test(tabMsg) && readFileSync(uUse).equals(snapshot), tabMsg.split("\n")[0]);
+  const nlMsg = tryUse({ 谁取: "月月", 取哪件: "卡", 用在哪: "测\n试", 结果: "x" });
+  check("use：含换行拒写且账字节不变", /制表符|换行/.test(nlMsg) && readFileSync(uUse).equals(snapshot), nlMsg.split("\n")[0]);
+  const longMsg = tryUse({ 谁取: "月月", 取哪件: "卡", 用在哪: "测试", 结果: "x".repeat(601) });
+  check("use：超 600 字拒写且账字节不变", /超长/.test(longMsg) && readFileSync(uUse).equals(snapshot), longMsg.split("\n")[0]);
+
+  writeFileSync(uUse, "日期\t谁取\t取哪件\t用在哪\n", "utf8");
+  const hdrBefore = readFileSync(uUse);
+  const hdrMsg = tryUse({ 谁取: "月月", 取哪件: "卡", 用在哪: "测试", 结果: "x" });
+  check("use：表头不符拒写且账字节不变", /表头不符/.test(hdrMsg) && readFileSync(uUse).equals(hdrBefore), hdrMsg.split("\n")[0]);
+
+  const missingRoot = makeTmp("dsn-xcj-use-miss-");
+  let noLedger = "";
+  try {
+    recordUse(missingRoot, { 谁取: "a", 取哪件: "b", 用在哪: "c", 结果: "d" });
+  } catch (e) {
+    noLedger = e.message;
+  }
+  check("use：账不存在拒写并报原因", /账不存在/.test(noLedger), noLedger.split("\n")[0]);
+
+  writeFileSync(uUse, U_HEAD, "utf8");
+  recordUse(uroot, { 谁取: "月月", 取哪件: "卡A", 用在哪: "一处", 结果: "好" });
+  recordUse(uroot, { 谁取: "月月", 取哪件: "卡A", 用在哪: "一处", 结果: "好" });
+  check("use：不自动去重（同一事两次=两行）", readFileSync(uUse, "utf8").trim().split(/\r?\n/).length === 3);
+
+  writeFileSync(
+    uUse,
+    [
+      U_HEAD.trim(),
+      "2026-12-29 10:00\t月月\t卡A\t处1\t好",
+      "2026-12-29 10:01\t月月\t卡B\t处2\t好",
+      "2026-12-29 10:02\t月月\t卡A\t处3\t好",
+      "2026-12-29 10:03\t月月\t\t处4\t好",
+      "2026-12-29 10:04\t月月\t卡C\t处5\t好",
+      "2026-12-29 10:05\t月月\t卡D\t处6\t好",
+      "2026-12-29 10:06\t月月\t卡E\t处7\t好",
+      "2026-12-29 10:07\t月月\t卡F\t处8\t好",
+    ].join("\n") + "\n",
+    "utf8",
+  );
+  const useHashBefore = createHash("sha256").update(readFileSync(uUse)).digest("hex");
+  const du = doctor(uroot).checks.find((c) => c.id === "use-ledger");
+  check("doctor：取用账行数带分母且文件哈希不变", du?.value === "8 行取用 · 6 件" && createHash("sha256").update(readFileSync(uUse)).digest("hex") === useHashBefore, du?.value);
+  check(
+    "doctor：按取哪件计数并列按名字升序取前五且空值单列",
+    du?.detail.includes("卡A ×2") &&
+      du?.detail.includes("空值「（空）」1 行（未计入取件）") &&
+      /前五：卡A ×2；卡B ×1；卡C ×1；卡D ×1；卡E ×1/.test(du?.detail || ""),
+    du?.detail,
+  );
+
+  writeFileSync(uUse, "", "utf8");
+  const dEmpty = doctor(uroot).checks.find((c) => c.id === "use-ledger");
+  check("doctor：空取用账报 0 行带原因", /^0 行/.test(dEmpty?.value || "") && dEmpty?.level === "info" && dEmpty?.detail.includes("文件为空"), dEmpty?.value);
+  writeFileSync(uUse, U_HEAD, "utf8");
+  const dHeadOnly = doctor(uroot).checks.find((c) => c.id === "use-ledger");
+  check("doctor：只有表头报 0 行", dHeadOnly?.value === "0 行取用（只有表头）" && dHeadOnly?.detail.includes("只有表头"), dHeadOnly?.value);
+  writeFileSync(uUse, "错表头\n", "utf8");
+  const dBad = doctor(uroot).checks.find((c) => c.id === "use-ledger");
+  check("doctor：表头不符只读诊断不进红项、不改账", dBad?.level === "info" && dBad?.value === "表头不符，未计数" && readFileSync(uUse, "utf8") === "错表头\n", dBad?.value);
+  const missingDoc = doctor(missingRoot).checks.find((c) => c.id === "use-ledger");
+  check("doctor：无取用账报 0 行带原因", missingDoc?.value === "0 行取用（无账）" && missingDoc?.level === "info");
+
+  const repoDir = dirname(fileURLToPath(import.meta.url));
+  const idxSrc = readFileSync(join(repoDir, "lib", "index.js"), "utf8");
+  const lookupBlock = idxSrc.slice(idxSrc.indexOf("function buildTool()"), idxSrc.indexOf("function buildHandTool()"));
+  check("lookup：尾注固定一句、只读路径无写账调用", lookupBlock.includes("只读不算取用。真用到了卡／件，调 `xcj_use` 记取用账一行；没用到就不记。") && !/appendRow|recordUse|writeFile/.test(lookupBlock));
+  const useBlock = idxSrc.slice(idxSrc.indexOf("function buildUseTool()"), idxSrc.indexOf("function buildLedgerTool()"));
+  check(
+    "use：注册进工具表、只走 recordUse 且 PROMPT/工具表写明",
+    /name:\s*"xcj_use"/.test(useBlock) &&
+      /recordUse\(pickRoot\(args\)/.test(useBlock) &&
+      !/appendRow\(/.test(useBlock) &&
+      /builds\s*=\s*\[[\s\S]*buildUseTool/.test(idxSrc) &&
+      idxSrc.includes("二十一个工具") &&
+      idxSrc.includes("- 用 `xcj_use`") &&
+      idxSrc.includes("只读查过不算取用")
+  );
 }
 
 // 0.7.5 热修回归：宿主 schemastery 没有 z.enum，真实加载报过 “z.enum is not a function”

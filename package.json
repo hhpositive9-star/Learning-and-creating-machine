@@ -1,7 +1,7 @@
 {
   "name": "dsh-xcj",
-  "version": "0.8.2",
-  "description": "Xuechuangji (XCJ) · Learning and Creating machine: init / lookup / hand / take / ledger / doctor / link / borrow / patrol / grow / gate / move / level / up / two / check4 / run / orphan / decay / deposit (20 tools).",
+  "version": "0.8.4",
+  "description": "Xuechuangji (XCJ) · Learning and Creating machine: init / lookup / hand / take / ledger / use / doctor / link / borrow / patrol / grow / run / gate / move / level / up / two / check4 / orphan / decay / deposit (21 tools).",
   "author": {
     "name": "想出的昵称全存在",
     "url": "https://space.bilibili.com/2111268152"
