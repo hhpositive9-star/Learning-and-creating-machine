@@ -62,6 +62,7 @@
 
 - 运行环境：**DeepSeek Harness（DSH）**（宿主版本要求见 `package.json`；需要 Node.js 20+）。
 - 安装方式：在 DSH 的插件管理器里查找 **`dsh-xcj`**，或从本仓库根目录安装。
+- 源码下载：从 [GitHub](https://github.com/hhpositive9-star/Learning-and-creating-machine) 或 [Gitee](https://gitee.com/xcdncqcz/learning-and-creating-machine) 克隆；Gitee 国内下载更方便。装的时候选仓库根目录。
 - 第一次用：给它一个空目录，让它替你立起最小的图书馆；以后每读一样东西、每做完一件事，都往里放一点。
 - 它**不替你判断“好不好、要不要”**——放、改、弃的决定权始终在你或你指定的判断者手里。
 
