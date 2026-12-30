@@ -1666,6 +1666,26 @@ check("nextSeq 从 001 数出 002", nextSeq(["001\ta", "002\tb"]) === "003");
   appendFileSync(join(proot, "00-产出账.md"), "| 2026-12-15 | 笔记一.md | 测试 | 成立 |  |\n", "utf8");
   const p2 = patrol(proot, { days: 1 });
   check("patrol：登记进产出账后不再报角落件", !p2.orphans.some((x) => x.includes("笔记一.md")), `orphans=${p2.orphanCount}`);
+
+  // 0.8.6 分层：日索引卡、日索引页、自改提案档案都不再误报；未入索引卡仍是真孤件
+  const autoCard = "00-互动卡-20261230-0010-auto-1234-t1-测试-月月.md";
+  const selfCard = "00-自省卡-20261230-0011-auto-1234-t2-测试-未载.md";
+  const unindexedCard = "00-互动卡-20261230-9999-auto-1234-t3-未入索引-未载.md";
+  writeFileSync(join(proot, autoCard), "x", "utf8");
+  writeFileSync(join(proot, selfCard), "x", "utf8");
+  writeFileSync(join(proot, unindexedCard), "x", "utf8");
+  writeFileSync(join(proot, "00-互动卡-20261230-索引.md"), `# 索引\n- [${autoCard}](${autoCard})\n`, "utf8");
+  writeFileSync(join(proot, "00-自省卡-20261230-索引.md"), `# 索引\n- ${selfCard}\n`, "utf8");
+  mkdirSync(join(proot, "00-自改提案", "提案-x"), { recursive: true });
+  writeFileSync(join(proot, "00-自改提案", "提案-x", "proposal.json"), '{"target":"x"}', "utf8");
+  writeFileSync(join(proot, "00-自改提案", "提案-x", "change.patch"), "x", "utf8");
+  mkdirSync(join(proot, "00-自改提案", "提案-x", "backup"), { recursive: true });
+  writeFileSync(join(proot, "00-自改提案", "提案-x", "backup", "old.md"), "x", "utf8");
+  const p3 = patrol(proot, { days: 1 });
+  check("patrol：已入日索引的自动卡/自省卡不再报孤件", !p3.orphans.some((x) => x.includes(autoCard) || x.includes(selfCard)), `orphans=${p3.orphans.join(",")}`);
+  check("patrol：未入索引的自动卡仍报孤件", p3.orphans.some((x) => x.includes(unindexedCard)), `orphans=${p3.orphans.join(",")}`);
+  check("patrol：日索引页与提案档案归口计数", p3.exemptIndexPages >= 2 && p3.exemptProposalArchives >= 1 && p3.exemptCount >= 5, JSON.stringify({ i: p3.exemptIndexPages, p: p3.exemptProposalArchives, c: p3.exemptCount }));
+  check("patrol：提案档案子目录不要求各自挂目录页", !p3.noDirPage.some((x) => x.startsWith("00-自改提案/")), p3.noDirPage.join(","));
 }
 
 // ── 面板开关纯逻辑（settings.js）──
